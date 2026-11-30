@@ -1,11 +1,12 @@
 """
 Render uptime bars from ``ping.log`` as SVG images for the README.
 
-Each image has three rows covering rolling windows that end now (UTC):
+Each image has four rows covering rolling windows that end now (UTC):
 
 * Last Day: 24 cells, one per hour
 * Last Week: 28 cells, one per 6 hours
 * Last Month: 30 cells, one per day
+* Last Year: 26 cells, one per 2 weeks (starting on Mondays)
 
 A cell is
 
@@ -42,6 +43,7 @@ ROWS = (
     Row("Last Day", timedelta(hours=1), 24, "%Y-%m-%d %H:00"),
     Row("Last Week", timedelta(hours=6), 28, "%Y-%m-%d %H:00"),
     Row("Last Month", timedelta(days=1), 30, "%Y-%m-%d"),
+    Row("Last Year", timedelta(weeks=2), 26, "%Y-%m-%d"),
 )
 
 COLORS = {
@@ -111,8 +113,12 @@ def service_checks(checks: list[Check], processors: list[str]) -> list[Check]:
 
 
 def period_start(when: datetime, period: timedelta) -> datetime:
-    """The start of the UTC-aligned period of the given length containing when."""
-    epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
+    """
+    The start of the UTC-aligned period of the given length containing when.
+
+    Periods are counted from a Monday, so multi-week periods start on Mondays.
+    """
+    epoch = datetime(1970, 1, 5, tzinfo=timezone.utc)
     return when - (when - epoch) % period
 
 
@@ -130,6 +136,10 @@ def build_rows(checks: t.Iterable[Check], now: datetime) -> dict[str, list[Cell]
             label = start.strftime(row.label_format)
             if row.period < timedelta(days=1):
                 label += (start + row.period).strftime("-%H:00")
+            elif row.period > timedelta(days=1):
+                label += (start + row.period - timedelta(days=1)).strftime(
+                    f" to {row.label_format}"
+                )
             rows[row.name].append(Cell(f"{label} UTC"))
 
     for check in checks:

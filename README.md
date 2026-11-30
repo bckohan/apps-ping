@@ -13,7 +13,7 @@ notification through [ntfy](https://ntfy.sh).
 
 ## Reading the uptime bars
 
-Each image has three rows, each covering a rolling window that ends at the
+Each image has four rows, each covering a rolling window that ends at the
 latest run (newest cell on the right, times in UTC):
 
 | Row        | Cells | Each cell is |
@@ -21,6 +21,7 @@ latest run (newest cell on the right, times in UTC):
 | Last Day   | 24    | one hour     |
 | Last Week  | 28    | 6 hours      |
 | Last Month | 30    | one day      |
+| Last Year  | 26    | two weeks    |
 
 The number on the right of each row is the uptime across that whole row.
 Since there's one check an hour, a cell in the Last Day row is either green or

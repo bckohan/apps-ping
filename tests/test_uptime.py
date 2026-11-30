@@ -61,11 +61,14 @@ def test_build_rows_buckets():
         Check(NOW - timedelta(hours=24), "a", True),  # 05:30 yesterday, too old
         Check(NOW - timedelta(days=6, hours=23), "a", False),  # oldest 6h cell
         Check(NOW - timedelta(days=29), "a", True),  # oldest day cell
-        Check(NOW - timedelta(days=31), "a", True),  # out of every window
+        Check(NOW - timedelta(days=31), "a", True),  # only in the year row
+        Check(NOW - timedelta(days=363), "a", False),  # oldest 2 week cell
+        Check(NOW - timedelta(days=364), "a", True),  # out of every window
     ]
     rows = uptime.build_rows(checks, NOW)
     day, week, month = rows["Last Day"], rows["Last Week"], rows["Last Month"]
-    assert (len(day), len(week), len(month)) == (24, 28, 30)
+    year = rows["Last Year"]
+    assert (len(day), len(week), len(month), len(year)) == (24, 28, 30, 26)
 
     assert day[-1].label == "2026-11-22 05:00-06:00 UTC"
     assert (day[-1].up, day[-1].total) == (1, 1)
@@ -85,6 +88,12 @@ def test_build_rows_buckets():
     assert month[0].color == "green"
     assert sum(c.total for c in month) == 6
 
+    assert year[-1].label == "2026-11-09 to 2026-11-22 UTC"
+    assert year[-1].color == "yellow"
+    assert year[0].label == "2025-11-24 to 2025-12-07 UTC"
+    assert year[0].color == "red"
+    assert sum(c.total for c in year) == 8
+
 
 def test_render_writes_valid_svgs(tmp_path):
     log = tmp_path / "ping.log"
@@ -96,6 +105,6 @@ def test_render_writes_valid_svgs(tmp_path):
     for path in written:
         root = ElementTree.fromstring(path.read_text())
         rects = root.findall("{http://www.w3.org/2000/svg}rect")
-        assert len(rects) == 24 + 28 + 30
+        assert len(rects) == 24 + 28 + 30 + 26
     assert uptime.COLORS["green"] in written[0].read_text()
     assert uptime.COLORS["red"] in written[2].read_text()
