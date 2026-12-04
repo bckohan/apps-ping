@@ -1,30 +1,30 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="630" height="118" viewBox="0 0 630 118" role="img" aria-label="apps01ca uptime">
 <text x="0" y="16" font-size="14" font-weight="600" fill="#8c959f" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">apps01ca</text>
 <text x="0" y="38" font-size="12" fill="#8c959f" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">Last Day</text>
-<rect x="80.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-03 15:00-16:00 UTC: 100.0% (1/1)</title></rect>
-<rect x="100.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-03 16:00-17:00 UTC: 100.0% (1/1)</title></rect>
-<rect x="120.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-03 17:00-18:00 UTC: 100.0% (1/1)</title></rect>
-<rect x="140.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-03 18:00-19:00 UTC: 100.0% (1/1)</title></rect>
-<rect x="160.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-03 19:00-20:00 UTC: 100.0% (1/1)</title></rect>
-<rect x="180.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-03 20:00-21:00 UTC: 100.0% (1/1)</title></rect>
-<rect x="200.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-03 21:00-22:00 UTC: 100.0% (1/1)</title></rect>
-<rect x="220.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-03 22:00-23:00 UTC: 100.0% (1/1)</title></rect>
-<rect x="240.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-03 23:00-00:00 UTC: 100.0% (1/1)</title></rect>
-<rect x="260.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-04 00:00-01:00 UTC: 100.0% (1/1)</title></rect>
-<rect x="280.00" y="26" width="18.00" height="16" rx="2" fill="#8c959f" fill-opacity="0.25"><title>2026-12-04 01:00-02:00 UTC: no data</title></rect>
-<rect x="300.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-04 02:00-03:00 UTC: 100.0% (1/1)</title></rect>
-<rect x="320.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-04 03:00-04:00 UTC: 100.0% (1/1)</title></rect>
-<rect x="340.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-04 04:00-05:00 UTC: 100.0% (1/1)</title></rect>
-<rect x="360.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-04 05:00-06:00 UTC: 100.0% (1/1)</title></rect>
-<rect x="380.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-04 06:00-07:00 UTC: 100.0% (1/1)</title></rect>
-<rect x="400.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-04 07:00-08:00 UTC: 100.0% (1/1)</title></rect>
-<rect x="420.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-04 08:00-09:00 UTC: 100.0% (1/1)</title></rect>
-<rect x="440.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-04 09:00-10:00 UTC: 100.0% (1/1)</title></rect>
-<rect x="460.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-04 10:00-11:00 UTC: 100.0% (1/1)</title></rect>
-<rect x="480.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-04 11:00-12:00 UTC: 100.0% (1/1)</title></rect>
-<rect x="500.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-04 12:00-13:00 UTC: 100.0% (1/1)</title></rect>
-<rect x="520.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-04 13:00-14:00 UTC: 100.0% (1/1)</title></rect>
-<rect x="540.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-04 14:00-15:00 UTC: 100.0% (1/1)</title></rect>
+<rect x="80.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-03 16:00-17:00 UTC: 100.0% (1/1)</title></rect>
+<rect x="100.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-03 17:00-18:00 UTC: 100.0% (1/1)</title></rect>
+<rect x="120.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-03 18:00-19:00 UTC: 100.0% (1/1)</title></rect>
+<rect x="140.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-03 19:00-20:00 UTC: 100.0% (1/1)</title></rect>
+<rect x="160.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-03 20:00-21:00 UTC: 100.0% (1/1)</title></rect>
+<rect x="180.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-03 21:00-22:00 UTC: 100.0% (1/1)</title></rect>
+<rect x="200.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-03 22:00-23:00 UTC: 100.0% (1/1)</title></rect>
+<rect x="220.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-03 23:00-00:00 UTC: 100.0% (1/1)</title></rect>
+<rect x="240.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-04 00:00-01:00 UTC: 100.0% (1/1)</title></rect>
+<rect x="260.00" y="26" width="18.00" height="16" rx="2" fill="#8c959f" fill-opacity="0.25"><title>2026-12-04 01:00-02:00 UTC: no data</title></rect>
+<rect x="280.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-04 02:00-03:00 UTC: 100.0% (1/1)</title></rect>
+<rect x="300.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-04 03:00-04:00 UTC: 100.0% (1/1)</title></rect>
+<rect x="320.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-04 04:00-05:00 UTC: 100.0% (1/1)</title></rect>
+<rect x="340.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-04 05:00-06:00 UTC: 100.0% (1/1)</title></rect>
+<rect x="360.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-04 06:00-07:00 UTC: 100.0% (1/1)</title></rect>
+<rect x="380.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-04 07:00-08:00 UTC: 100.0% (1/1)</title></rect>
+<rect x="400.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-04 08:00-09:00 UTC: 100.0% (1/1)</title></rect>
+<rect x="420.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-04 09:00-10:00 UTC: 100.0% (1/1)</title></rect>
+<rect x="440.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-04 10:00-11:00 UTC: 100.0% (1/1)</title></rect>
+<rect x="460.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-04 11:00-12:00 UTC: 100.0% (1/1)</title></rect>
+<rect x="480.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-04 12:00-13:00 UTC: 100.0% (1/1)</title></rect>
+<rect x="500.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-04 13:00-14:00 UTC: 100.0% (1/1)</title></rect>
+<rect x="520.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-04 14:00-15:00 UTC: 100.0% (1/1)</title></rect>
+<rect x="540.00" y="26" width="18.00" height="16" rx="2" fill="#2da44e"><title>2026-12-04 15:00-16:00 UTC: 100.0% (1/1)</title></rect>
 <text x="630" y="38" font-size="12" text-anchor="end" fill="#8c959f" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">100.0%</text>
 <text x="0" y="60" font-size="12" fill="#8c959f" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">Last Week</text>
 <rect x="80.00" y="48" width="15.14" height="16" rx="2" fill="#2da44e"><title>2026-11-27 18:00-00:00 UTC: 100.0% (6/6)</title></rect>
@@ -54,7 +54,7 @@
 <rect x="491.43" y="48" width="15.14" height="16" rx="2" fill="#2da44e"><title>2026-12-03 18:00-00:00 UTC: 100.0% (6/6)</title></rect>
 <rect x="508.57" y="48" width="15.14" height="16" rx="2" fill="#2da44e"><title>2026-12-04 00:00-06:00 UTC: 100.0% (5/5)</title></rect>
 <rect x="525.71" y="48" width="15.14" height="16" rx="2" fill="#2da44e"><title>2026-12-04 06:00-12:00 UTC: 100.0% (6/6)</title></rect>
-<rect x="542.86" y="48" width="15.14" height="16" rx="2" fill="#2da44e"><title>2026-12-04 12:00-18:00 UTC: 100.0% (3/3)</title></rect>
+<rect x="542.86" y="48" width="15.14" height="16" rx="2" fill="#2da44e"><title>2026-12-04 12:00-18:00 UTC: 100.0% (4/4)</title></rect>
 <text x="630" y="60" font-size="12" text-anchor="end" fill="#8c959f" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">100.0%</text>
 <text x="0" y="82" font-size="12" fill="#8c959f" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">Last Month</text>
 <rect x="80.00" y="70" width="14.00" height="16" rx="2" fill="#8c959f" fill-opacity="0.25"><title>2026-11-05 UTC: no data</title></rect>
@@ -86,7 +86,7 @@
 <rect x="496.00" y="70" width="14.00" height="16" rx="2" fill="#2da44e"><title>2026-12-01 UTC: 100.0% (24/24)</title></rect>
 <rect x="512.00" y="70" width="14.00" height="16" rx="2" fill="#2da44e"><title>2026-12-02 UTC: 100.0% (23/23)</title></rect>
 <rect x="528.00" y="70" width="14.00" height="16" rx="2" fill="#2da44e"><title>2026-12-03 UTC: 100.0% (24/24)</title></rect>
-<rect x="544.00" y="70" width="14.00" height="16" rx="2" fill="#2da44e"><title>2026-12-04 UTC: 100.0% (14/14)</title></rect>
+<rect x="544.00" y="70" width="14.00" height="16" rx="2" fill="#2da44e"><title>2026-12-04 UTC: 100.0% (15/15)</title></rect>
 <text x="630" y="82" font-size="12" text-anchor="end" fill="#8c959f" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">100.0%</text>
 <text x="0" y="104" font-size="12" fill="#8c959f" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">Last Year</text>
 <rect x="80.00" y="92" width="16.46" height="16" rx="2" fill="#8c959f" fill-opacity="0.25"><title>2025-12-08 to 2025-12-21 UTC: no data</title></rect>
@@ -114,6 +114,6 @@
 <rect x="486.15" y="92" width="16.46" height="16" rx="2" fill="#8c959f" fill-opacity="0.25"><title>2026-10-12 to 2026-10-25 UTC: no data</title></rect>
 <rect x="504.62" y="92" width="16.46" height="16" rx="2" fill="#8c959f" fill-opacity="0.25"><title>2026-10-26 to 2026-11-08 UTC: no data</title></rect>
 <rect x="523.08" y="92" width="16.46" height="16" rx="2" fill="#2da44e"><title>2026-11-09 to 2026-11-22 UTC: 100.0% (8/8)</title></rect>
-<rect x="541.54" y="92" width="16.46" height="16" rx="2" fill="#2da44e"><title>2026-11-23 to 2026-12-06 UTC: 100.0% (277/277)</title></rect>
+<rect x="541.54" y="92" width="16.46" height="16" rx="2" fill="#2da44e"><title>2026-11-23 to 2026-12-06 UTC: 100.0% (278/278)</title></rect>
 <text x="630" y="104" font-size="12" text-anchor="end" fill="#8c959f" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">100.0%</text>
 </svg>
