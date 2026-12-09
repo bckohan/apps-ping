@@ -14,10 +14,13 @@ def at(day, hour=0):
 def test_cell_colors():
     assert Cell("x").color == "none"
     assert Cell("x", up=24, total=24).color == "green"
-    assert Cell("x", up=23, total=24).color == "yellow"
-    assert Cell("x", up=22, total=24).color == "yellow"  # 91.7%
+    assert Cell("x", up=23, total=24).color == "green"  # a single blip
+    assert Cell("x", up=22, total=24).color == "yellow"
     assert Cell("x", up=1, total=24).color == "yellow"
     assert Cell("x", up=0, total=24).color == "red"
+    assert Cell("x", up=1, total=1).color == "green"
+    assert Cell("x", up=0, total=1).color == "red"  # a single check that failed
+    assert Cell("x", up=1, total=2).color == "green"
 
 
 HEADER = "checked_at,processor,status,detail\n"
@@ -86,7 +89,7 @@ def test_build_rows_buckets():
 
     assert day[-1].label == "2026-11-22 05:20-05:36 UTC"
     assert (day[-1].up, day[-1].total) == (1, 2)
-    assert day[-1].color == "yellow"
+    assert day[-1].color == "green"  # one blip is tolerated
     assert day[-2].label == "2026-11-22 05:04-05:20 UTC"
     assert day[-2].color == "green"
     assert day[0].label == "2026-11-21 05:36-05:52 UTC"

@@ -28,10 +28,12 @@ one check every 16 minutes, each tick in the 24 hour bar is a single check.
 
 | Color  | Meaning                                         |
 | ------ | ----------------------------------------------- |
-| Green  | every check succeeded                           |
-| Yellow | some checks succeeded, but not all              |
+| Green  | at most one check failed (a single blip is tolerated) |
+| Yellow | two or more checks failed, but some succeeded   |
 | Red    | every check failed                              |
 | Gray   | no checks ran                                   |
+
+In the 24 hour bar each tick is a single check, so a failed check is red.
 
 The status is **Operational** if every processor passed in the latest run,
 **Degraded** if only some did, and **Outage** if none did.
@@ -54,10 +56,10 @@ data/<processor>/<year>/<mm>.csv
 For example, `data/apps01ca/2026/12.csv`:
 
 ```csv
-checked_at,processor,status,detail
-2026-12-01T00:07:42Z,apps01ca,OK,
-2026-12-01T00:23:39Z,apps01ca,OK,previous ping still processing
-2026-12-01T00:39:51Z,apps01ca,FAIL,Submission apps-ping-apps01ca-20261201T000742Z failed to process: ...
+checked_at,processor,status,load,compute_load,storage_load,detail
+2026-12-01T00:07:42Z,apps01ca,OK,0.1248,0.0833,0.1663,
+2026-12-01T00:23:39Z,apps01ca,OK,0.1873,0.2083,0.1662,previous ping still processing
+2026-12-01T00:39:51Z,apps01ca,FAIL,0.1250,0.0833,0.1666,Submission apps-ping-apps01ca-20261201T000742Z failed to process: ...
 ```
 
 | Column       | Meaning                                                   |
@@ -65,11 +67,20 @@ checked_at,processor,status,detail
 | `checked_at` | when the run started, in UTC                              |
 | `processor`  | the APPS processor label                                  |
 | `status`     | `OK`, `FAIL` (APPS problem) or `ERROR` (the check itself failed) |
+| `load`         | the processor's overall load, combining the next two      |
+| `compute_load` | the processor's compute load                              |
+| `storage_load` | the processor's storage load                              |
 | `detail`     | the first line of the problem, or a note                  |
+
+The three load columns are fractions from 0 to 1, read from the processor's
+`api/usr/load/` endpoint just before its check. They are empty if the load
+couldn't be read, which doesn't fail the check. Files from before 2026-12-09
+have empty load columns.
 
 `OK previous ping still processing` means the check was healthy, but no new
 submission was uploaded because the last one has not finished yet (it has up to
-an hour). `FAIL` and `ERROR` rows have also been sent as notifications.
+an hour). `FAIL` and `ERROR` rows are notified as described in
+[How a check works](#how-a-check-works).
 
 The current month's file is updated every 16 minutes. Read files straight from
 `https://raw.githubusercontent.com/bckohan/apps-ping/data/data/<processor>/<year>/<mm>.csv`.
@@ -111,9 +122,10 @@ computed it on 2026-11-24 (`REFERENCE_XYZ` in
 After a problem it still uploads a fresh submission, so the next run checks the
 new one instead of reporting the same problem again.
 
-A processor's failure is notified as soon as it happens, then once an hour
-(counted from the first failure) while it lasts. Runs in between still record
-the failure but stay quiet. When it passes again, an **APPS ping recovered**
+A single failed check is treated as a blip and isn't notified. The second
+failure in a row is notified, then once an hour (counted from the first
+failure) while the failures last. Runs in between still record the failure but
+stay quiet. When a notified failure passes again, an **APPS ping recovered**
 notification is sent. All problems found in one run go out as a single
 notification. If every processor failed, its title is **APPS service DOWN**. If the workflow fails in
 a way the check can't report (for example, installing dependencies fails), a

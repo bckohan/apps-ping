@@ -450,7 +450,37 @@ def run(
     return "" if should_upload else "previous ping still processing"
 
 
-CSV_FIELDS = ("checked_at", "processor", "status", "detail")
+CSV_FIELDS = (
+    "checked_at",
+    "processor",
+    "status",
+    "load",
+    "compute_load",
+    "storage_load",
+    "detail",
+)
+
+# The node's api/usr/load/ fields, as fractions from 0 to 1, by column. "load"
+# combines the other two.
+LOAD_FIELDS = {"load": "load", "compute_load": "compute", "storage_load": "store"}
+
+
+def node_load(apps: APPS, processor: str) -> dict[str, float]:
+    """
+    Read a processor's load, keyed by column. Never raises: if the load can't
+    be read the columns are left empty.
+    """
+    try:
+        client = apps.get_processor(processor)
+        if client is None:
+            raise ValueError("unknown processor")
+        ok, meta = client.ping()
+        if not ok:
+            raise ValueError(meta)
+        return {col: float(meta[key]) for col, key in LOAD_FIELDS.items()}
+    except Exception as err:  # noqa: BLE001 - the load is extra information
+        log(f"Could not read the load of {processor}: {err}")
+        return {}
 
 
 def record_path(data_dir: Path, processor: str, when: datetime) -> Path:
@@ -458,19 +488,49 @@ def record_path(data_dir: Path, processor: str, when: datetime) -> Path:
     return data_dir / processor / f"{when:%Y}" / f"{when:%m}.csv"
 
 
+def upgrade_columns(path: Path) -> None:
+    """Rewrite a results file written with older columns to have CSV_FIELDS."""
+    with path.open(newline="") as f:
+        reader = csv.DictReader(f)
+        if tuple(reader.fieldnames or ()) == CSV_FIELDS:
+            return
+        rows = list(reader)
+    with path.open("w", newline="") as out:
+        writer = csv.DictWriter(
+            out, CSV_FIELDS, extrasaction="ignore", lineterminator="\n"
+        )
+        writer.writeheader()
+        writer.writerows(rows)
+
+
 def write_record(
-    data_dir: Path, now: datetime, processor: str, status: str, detail: str = ""
+    data_dir: Path,
+    now: datetime,
+    processor: str,
+    status: str,
+    detail: str = "",
+    load: t.Mapping[str, float] | None = None,
 ) -> Path:
     """Append a check result to the processor's monthly CSV file."""
     path = record_path(data_dir, processor, now)
     path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        upgrade_columns(path)
     new = not path.exists()
+    load = load or {}
     with path.open("a", newline="") as out:
         writer = csv.writer(out, lineterminator="\n")
         if new:
             writer.writerow(CSV_FIELDS)
-        detail = " ".join(detail.split())[:200]  # keep it on one line
-        writer.writerow([now.strftime(LOG_TIME_FORMAT), processor, status, detail])
+        writer.writerow(
+            [
+                now.strftime(LOG_TIME_FORMAT),
+                processor,
+                status,
+                *(f"{load[col]:.4f}" if col in load else "" for col in LOAD_FIELDS),
+                " ".join(detail.split())[:200],  # keep it on one line
+            ]
+        )
     return path
 
 
@@ -514,10 +574,16 @@ def failure_streak(data_dir: Path, processor: str, now: datetime) -> Streak:
 
 def should_notify(streak: Streak, now: datetime) -> bool:
     """
-    Notify about a failure when it starts, then once every REMIND_EVERY
-    (counted from when it started) while it lasts.
+    Whether a failure in this run should be notified, given the failures
+    recorded before it.
+
+    A single failed check is tolerated as a blip. The second in a row is
+    notified, then once every REMIND_EVERY (counted from the first) while the
+    failures last.
     """
     if not streak.failures or streak.since is None or streak.last is None:
+        return False
+    if streak.failures == 1:
         return True
     return (now - streak.since) // REMIND_EVERY > (
         streak.last - streak.since
@@ -580,6 +646,8 @@ def main(argv: list[str] | None = None) -> int:
 
     # processor -> (status, note)
     results: dict[str, tuple[str, str]] = {}
+    # processor -> load columns, read before its check
+    loads: dict[str, dict[str, float]] = {}
 
     def unexpected(err: Exception) -> str:
         log(traceback.format_exc())
@@ -596,6 +664,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         for proc in args.processors:
             log(f"--- {proc} ---")
+            loads[proc] = node_load(apps, proc)
             try:
                 note = run(
                     apps,
@@ -621,12 +690,15 @@ def main(argv: list[str] | None = None) -> int:
     }
     if args.data:
         for proc, (status, note) in results.items():
-            write_record(args.data, now, proc, status, note.split("\n")[0])
+            write_record(
+                args.data, now, proc, status, note.split("\n")[0], loads.get(proc)
+            )
 
+    # only failures that were notified (two or more in a row) get a recovery
     recovered = [
         proc
         for proc, (status, _) in results.items()
-        if status == "OK" and streaks[proc].failures
+        if status == "OK" and streaks[proc].failures > 1
     ]
     if recovered:
         notify(
@@ -643,7 +715,8 @@ def main(argv: list[str] | None = None) -> int:
     if not failed:
         return 0
 
-    if any(should_notify(streaks[proc], now) for proc in failed):
+    # Without a results history there's no way to tell a blip, so notify.
+    if not args.data or any(should_notify(streaks[proc], now) for proc in failed):
         if len(failed) == len(results):
             title = "APPS service DOWN"
         else:
@@ -655,7 +728,7 @@ def main(argv: list[str] | None = None) -> int:
             parts.append(f"[{proc}] {note}")
         sent = notify(title, "\n\n".join(parts))
     else:
-        log("Failures are ongoing and were notified recently; not notifying.")
+        log("A first failure, or one notified recently; not notifying.")
         sent = True  # handled, so the workflow shouldn't send its own alert
     set_output("notified", str(sent).lower())
     return 1

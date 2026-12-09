@@ -74,6 +74,19 @@ class FakeResponse:
             raise RuntimeError(f"HTTP {self.status}")
 
 
+class FakeProcessor:
+    def __init__(self, load):
+        self.load = load
+
+    def ping(self):
+        if isinstance(self.load, Exception):
+            return False, self.load
+        return True, self.load
+
+
+LOAD = {"load": 0.125, "compute": 0.0833, "store": 0.1666}
+
+
 class FakeAPPS:
     def __init__(self, data=(), upload_state=Data.SUBMITTED, states=()):
         self.data = list(data)
@@ -86,6 +99,7 @@ class FakeAPPS:
         self.upload_errors = {}  # processor -> exception
         self.approve_ok = True
         self.result = FakeResponse(results_archive())
+        self.loads = {}  # processor -> load reply, default LOAD
         self.downloaded = []
 
     def list_data(self, query=None):
@@ -107,6 +121,9 @@ class FakeAPPS:
     def approve(self, uuid):
         self.approved.append(uuid)
         return self.approve_ok
+
+    def get_processor(self, label):
+        return FakeProcessor(self.loads.get(label, LOAD))
 
     def download_result(self, uuid, stream=True, write_to_disk=True):
         assert not write_to_disk
@@ -287,11 +304,27 @@ def test_write_record_layout(tmp_path):
     path = ping.write_record(tmp_path, dec, PROC, "OK")
     assert path == tmp_path / PROC / "2026" / "12.csv"
     assert (tmp_path / PROC / "2026" / "11.csv").read_text() == (
-        "checked_at,processor,status,detail\n"
-        "2026-11-30T23:07:01Z,apps01ca,OK,\n"
-        '2026-11-30T23:07:01Z,apps01ca,FAIL,"bad, ""quoted"" note"\n'
+        "checked_at,processor,status,load,compute_load,storage_load,detail\n"
+        "2026-11-30T23:07:01Z,apps01ca,OK,,,,\n"
+        '2026-11-30T23:07:01Z,apps01ca,FAIL,,,,"bad, ""quoted"" note"\n'
     )
-    assert path.read_text().splitlines()[1] == "2026-12-01T00:07:02Z,apps01ca,OK,"
+    assert path.read_text().splitlines()[1] == "2026-12-01T00:07:02Z,apps01ca,OK,,,,"
+
+
+def test_write_record_load_and_column_upgrade(tmp_path):
+    path = tmp_path / PROC / "2026" / "12.csv"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "checked_at,processor,status,detail\n2026-12-01T00:07:42Z,apps01ca,OK,\n"
+    )
+    when = datetime(2026, 12, 1, 0, 23, 39, tzinfo=timezone.utc)
+    load = {"load": 0.12481394, "compute_load": 0.08333333, "storage_load": 0.1662945}
+    ping.write_record(tmp_path, when, PROC, "OK", "note", load)
+    assert path.read_text() == (
+        "checked_at,processor,status,load,compute_load,storage_load,detail\n"
+        "2026-12-01T00:07:42Z,apps01ca,OK,,,,\n"
+        "2026-12-01T00:23:39Z,apps01ca,OK,0.1248,0.0833,0.1663,note\n"
+    )
 
 
 def test_ping_name_parsing():
@@ -345,7 +378,8 @@ def read_records(data):
     for path in sorted(data.glob("*/*/*.csv")):
         with path.open(newline="") as f:
             for row in csv.DictReader(f):
-                lines.append(" ".join(v for v in row.values() if v))
+                fields = ("checked_at", "processor", "status", "detail")
+                lines.append(" ".join(row[k] for k in fields if row[k]))
     return "".join(f"{line}\n" for line in lines)
 
 
@@ -370,6 +404,25 @@ def test_main_ok_logs_each_processor(monkeypatch, tmp_path):
     assert lines[0][:20] == lines[1][:20]
 
 
+def test_main_records_load(monkeypatch, tmp_path):
+    apps = FakeAPPS(upload_state=Data.APPROVED)
+    apps.loads["apps02"] = ConnectionError("down")
+    code, _ = main(monkeypatch, tmp_path, apps, "--processors", "apps01ca,apps02")
+    assert code == 0
+    rows = {}
+    for path in (tmp_path / "data").glob("*/*/*.csv"):
+        with path.open(newline="") as f:
+            for row in csv.DictReader(f):
+                rows[row["processor"]] = row
+    assert (
+        rows["apps01ca"]["load"],
+        rows["apps01ca"]["compute_load"],
+        rows["apps01ca"]["storage_load"],
+    ) == ("0.1250", "0.0833", "0.1666")
+    assert rows["apps02"]["status"] == "OK"  # the load is extra information
+    assert rows["apps02"]["load"] == ""
+
+
 def test_main_processors_from_env(monkeypatch, tmp_path):
     monkeypatch.setenv("APPS_PING_PROCESSORS", "p1,p2")
     apps = FakeAPPS(upload_state=Data.APPROVED)
@@ -382,6 +435,7 @@ def test_main_one_processor_down(monkeypatch, tmp_path):
     sent = []
     apps = FakeAPPS(upload_state=Data.APPROVED)
     apps.upload_errors["apps02"] = RuntimeError("unreachable")
+    seed(tmp_path, (16, "FAIL"), processors=("apps02",))  # so this is the 2nd
     code, log = main(
         monkeypatch, tmp_path, apps, "--processors", "apps01ca,apps02", notified=sent
     )
@@ -396,6 +450,7 @@ def test_main_all_processors_down(monkeypatch, tmp_path):
     sent = []
     apps = FakeAPPS()
     apps.upload_error = RuntimeError("unreachable")
+    seed(tmp_path, (16, "FAIL"), processors=("apps01ca", "apps02"))
     code, _ = main(
         monkeypatch, tmp_path, apps, "--processors", "apps01ca,apps02", notified=sent
     )
@@ -435,27 +490,59 @@ def test_main_unexpected_error_marks_all_processors(monkeypatch, tmp_path):
         raise ValueError("bad\ncredential")
 
     monkeypatch.setattr(ping, "APPS", bad)
+    seed(tmp_path, (16, "ERROR"), processors=("a", "b"))
     data = tmp_path / "data"
     assert ping.main([str(FILE), "--data", str(data), "--processors", "a,b"]) == 1
     lines = read_records(data).splitlines()
-    assert lines[0].endswith(" a ERROR ValueError: bad")
-    assert lines[1].endswith(" b ERROR ValueError: bad")
+    assert sum(line.endswith(" a ERROR ValueError: bad") for line in lines) == 1
+    assert sum(line.endswith(" b ERROR ValueError: bad") for line in lines) == 1
     assert sent[0][0] == "APPS service DOWN"
 
 
-def seed(tmp_path, *results):
-    """Record (minutes ago, status) results for PROC before a run."""
+def seed(tmp_path, *results, processors=(PROC,)):
+    """Record (minutes ago, status) results for processors before a run."""
     now = datetime.now(timezone.utc)
     for minutes, status in results:
-        ping.write_record(
-            tmp_path / "data", now - timedelta(minutes=minutes), PROC, status
-        )
+        for proc in processors:
+            ping.write_record(
+                tmp_path / "data", now - timedelta(minutes=minutes), proc, status
+            )
 
 
 def failing_apps():
     apps = FakeAPPS()
     apps.upload_error = RuntimeError("unreachable")
     return apps
+
+
+def test_first_failure_is_a_tolerated_blip(monkeypatch, tmp_path):
+    out = tmp_path / "out"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    seed(tmp_path, (16, "OK"))
+    sent = []
+    code, log = main(monkeypatch, tmp_path, failing_apps(), notified=sent)
+    assert code == 1
+    assert sent == []
+    assert re.search(r" apps01ca FAIL Upload of .* unreachable\n$", log)
+    assert out.read_text() == "notified=true\n"
+
+
+def test_failure_without_history_notifies(monkeypatch, tmp_path):
+    monkeypatch.setattr(ping, "APPS", lambda settings_file: failing_apps())
+    sent = []
+    monkeypatch.setattr(ping, "notify", lambda t, m, **kw: sent.append(t) or True)
+    assert ping.main([str(FILE)]) == 1
+    assert sent == ["APPS service DOWN"]
+
+
+def test_blip_recovery_is_not_notified(monkeypatch, tmp_path):
+    seed(tmp_path, (32, "OK"), (16, "FAIL"))
+    sent = []
+    code, _ = main(
+        monkeypatch, tmp_path, FakeAPPS(upload_state=Data.APPROVED), notified=sent
+    )
+    assert code == 0
+    assert sent == []
 
 
 def test_ongoing_failure_is_not_renotified_within_the_hour(monkeypatch, tmp_path):

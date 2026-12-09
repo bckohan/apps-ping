@@ -11,10 +11,13 @@ now (UTC):
 
 A tick is
 
-* green if every check in it succeeded
-* yellow if some, but not all, succeeded
+* green if at most one check in it failed (a single blip is tolerated), as
+  long as at least one succeeded
+* yellow if two or more failed, but some succeeded
 * red if every check in it failed
 * gray if there were no checks in it
+
+In the 24 hour bar each tick is a single check, so it is green or red.
 
 The *service* image counts a run as up if any processor succeeded in it.
 """
@@ -33,6 +36,9 @@ from pathlib import Path
 from .ping import DEFAULT_PROCESSORS, LOG_TIME_FORMAT, parse_processors
 
 TICKS = 90
+
+# failed checks a tick may have and still be green
+BLIPS_TOLERATED = 1
 
 
 @dataclass(frozen=True)
@@ -84,14 +90,11 @@ class Cell:
 
     @property
     def color(self) -> str:
-        ratio = self.ratio
-        if ratio is None:
+        if not self.total:
             return "none"
-        if ratio == 1:
-            return "green"
-        if ratio > 0:
-            return "yellow"
-        return "red"
+        if not self.up:
+            return "red"
+        return "green" if self.total - self.up <= BLIPS_TOLERATED else "yellow"
 
 
 def read_csv(path: Path) -> list[Check]:
