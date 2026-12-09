@@ -82,8 +82,9 @@ IN_PROGRESS_STATES = {
     Data.DONE,
 }
 
-# The position of USN8 from data/usn83250.26o.gz, as APPS computed it (with JPL
-# Rapid products) for apps-ping-apps01ca-20261124T210803Z. Each new result
+# The position of USN8 on 2026-11-21, as APPS computed it (with JPL Rapid
+# products) for apps-ping-apps01ca-20261124T210803Z. The data is uploaded as
+# data/usn83250.26d.xz (Hatanaka compressed RINEX 2.11). Each new result
 # must land within TOLERANCE_M of it, as a straight-line (3D) distance.
 REFERENCE_XYZ = (1112161.955049965, -4842854.681741786, 3985497.097385227)
 TOLERANCE_M = 0.020

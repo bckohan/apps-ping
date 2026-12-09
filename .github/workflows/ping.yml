@@ -97,7 +97,7 @@ jobs:
         id: ping
         env:
           APPS_SETTINGS_FILE: ${{ runner.temp }}/apps_settings
-        run: uv run --no-sync apps-ping data/usn83250.26o.gz --data store/data
+        run: uv run --no-sync apps-ping data/usn83250.26d.xz --data store/data
 
       # These run whether the ping passed or failed, as long as it wrote results.
       - name: Render uptime images

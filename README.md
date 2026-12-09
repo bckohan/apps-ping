@@ -109,7 +109,7 @@ started every 16 minutes by a Cloudflare Worker (see
      busy service.
 2. Deletes old ping submissions to stay under the account quota. It keeps the
    newest one and the last 3 that failed, so failures can be looked at.
-3. Uploads [`data/usn83250.26o.gz`](data/usn83250.26o.gz) to that processor,
+3. Uploads [`data/usn83250.26d.xz`](data/usn83250.26d.xz) to that processor,
    waits up to 10 minutes for it to be verified, and approves it. Any upload,
    verification or approval failure **notifies** straight away. Whether it
    processes is checked by the next run.
@@ -182,7 +182,7 @@ token expires, create a new one and run `wrangler secret put` again.
 ```bash
 just install
 # put your credential in .apps_settings (it is gitignored)
-APPS_SETTINGS_FILE=.apps_settings uv run apps-ping data/usn83250.26o.gz --data results
+APPS_SETTINGS_FILE=.apps_settings uv run apps-ping data/usn83250.26d.xz --data results
 uv run apps-ping-uptime results uptime
 ```
 
