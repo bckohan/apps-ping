@@ -260,8 +260,8 @@ MUTED = "#8c959f"
 # (color, opacity, label) for each legend entry
 LEGEND = (
     ("green", 1.0, "Success"),
-    ("yellow", 1.0, "Some failed"),
-    ("red", 1.0, "All failed"),
+    ("yellow", 1.0, "Degraded"),
+    ("red", 1.0, "Outage"),
     ("none", 1.0, "No checks"),
     ("load", 1.0, "Mean load"),
     ("load", 0.3, "Peak load"),
