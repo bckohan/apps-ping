@@ -1,6 +1,8 @@
 from datetime import datetime, timedelta, timezone
 from xml.etree import ElementTree
 
+import pytest
+
 from apps_ping import uptime
 from apps_ping.uptime import Cell, Check
 
@@ -26,10 +28,13 @@ def test_cell_colors():
 HEADER = "checked_at,processor,status,detail\n"
 
 
-def write_csv(data, processor, year, month, *rows):
+LOAD_HEADER = "checked_at,processor,status,load,compute_load,storage_load,detail\n"
+
+
+def write_csv(data, processor, year, month, *rows, header=HEADER):
     path = data / processor / year / f"{month}.csv"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(HEADER + "".join(f"{row}\n" for row in rows))
+    path.write_text(header + "".join(f"{row}\n" for row in rows))
 
 
 def test_load_checks_skips_junk_and_old_months(tmp_path):
@@ -131,10 +136,68 @@ def test_render_writes_valid_svgs(tmp_path):
     for path in written:
         root = ElementTree.fromstring(path.read_text())
         rects = list(root.iter("{http://www.w3.org/2000/svg}rect"))
-        assert len(rects) == 3 * 90
+        ticks = [
+            e for e in rects if e.find("{http://www.w3.org/2000/svg}title") is not None
+        ]
+        assert len(ticks) == 3 * 90
+        assert len(rects) == 3 * 90 + len(uptime.LEGEND)  # no load data
     service = written[0].read_text()
     assert ">Degraded</text>" in service
     assert service.count("% uptime") == 3
     assert ">Outage</text>" in written[2].read_text()
     assert uptime.COLORS["green"] in written[0].read_text()
     assert uptime.COLORS["red"] in written[2].read_text()
+
+
+def test_load_is_read_and_bucketed(tmp_path):
+    write_csv(
+        tmp_path,
+        "a",
+        "2026",
+        "11",
+        "2026-11-22T05:07:00Z,a,OK,0.2000,0.1,0.3,",
+        "2026-11-22T05:23:00Z,a,FAIL,0.6000,0.5,0.7,",
+        "2026-11-22T04:51:00Z,a,OK,,,,",
+        header=LOAD_HEADER,
+    )
+    write_csv(
+        tmp_path,
+        "b",
+        "2026",
+        "11",
+        "2026-11-22T05:07:00Z,b,OK,0.4000,,,",
+        header=LOAD_HEADER,
+    )
+    checks = uptime.load_checks(tmp_path)
+    assert [c.load for c in checks] == [None, 0.2, 0.4, 0.6]
+
+    service = uptime.service_checks(checks, ["a", "b"])
+    assert [round(c.load, 3) if c.load else c.load for c in service] == [None, 0.3, 0.6]
+    assert uptime.current_load(checks, ["a", "b"]) == 0.6
+    assert uptime.current_load(checks, ["b"]) == 0.4
+    assert uptime.current_load(checks, ["c"]) is None
+
+    day = uptime.build_rows(checks, NOW)[uptime.ROWS[1]][-1]  # 2026-11-22
+    assert day.load == pytest.approx(0.4)  # mean of 0.2, 0.4, 0.6
+    assert day.load_peak == 0.6
+    assert uptime.window_load([day]) == "40 % mean load"
+    assert uptime.window_load([uptime.Cell("x")]) == ""
+
+
+def test_render_shows_load_and_legend(tmp_path):
+    data = tmp_path / "data"
+    write_csv(
+        data,
+        "a",
+        "2026",
+        "11",
+        "2026-11-22T05:17:00Z,a,OK,0.1873,0.2,0.17,",
+        header=LOAD_HEADER,
+    )
+    service = uptime.render(data, tmp_path / "out", ["a"], NOW)[0].read_text()
+    ElementTree.fromstring(service)
+    assert ">load 19%</text>" in service
+    assert "100.00 % uptime · 19 % mean load" in service
+    for _, _, label in uptime.LEGEND:
+        assert f">{label}</text>" in service
+    assert service.count(uptime.LOAD_COLOR) >= 3 * 2  # mean and peak, each bar

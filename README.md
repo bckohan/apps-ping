@@ -23,8 +23,14 @@ Each image shows the current status (from the latest run) and three bars of
 | Last 90 days  | one day      | 90 days  |
 | Last year     | 4 days       | 360 days |
 
-The number under each bar is the uptime across that whole bar. Since there's
-one check every 16 minutes, each tick in the 24 hour bar is a single check.
+Under each status bar is a small blue chart of the processor's load over the
+same ticks, from 0 to 100%. The darker part of each column is the mean load in
+that tick, and the lighter part above it reaches the peak. Lining the two up
+shows whether failures happen when a processor is busy or its storage is full.
+
+The text under each bar gives the uptime and the mean load across the whole
+bar. Since there's one check every 16 minutes, each tick in the 24 hour bar is
+a single check. A legend along the bottom of each image explains the colors.
 
 | Color  | Meaning                                         |
 | ------ | ----------------------------------------------- |
@@ -36,10 +42,11 @@ one check every 16 minutes, each tick in the 24 hour bar is a single check.
 In the 24 hour bar each tick is a single check, so a failed check is red.
 
 The status is **Operational** if every processor passed in the latest run,
-**Degraded** if only some did, and **Outage** if none did.
+**Degraded** if only some did, and **Outage** if none did. Next to it is the
+load from the latest run.
 
 The **APPS service** image counts a run as up if at least one processor
-passed its check. Each processor has its own image too.
+passed its check, and shows the mean load of the processors. Each processor has its own image too.
 
 The images are rendered from the [results data](#results-data).
 

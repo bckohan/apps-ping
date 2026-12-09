@@ -19,7 +19,12 @@ A tick is
 
 In the 24 hour bar each tick is a single check, so it is green or red.
 
-The *service* image counts a run as up if any processor succeeded in it.
+Under each bar is a chart of the processor's load (the ``load`` column, from
+0 to 100%) over the same ticks: the mean load in each tick, with a lighter band
+up to the peak.
+
+The *service* image counts a run as up if any processor succeeded in it, and
+uses the mean load of the processors in each run.
 """
 
 from __future__ import annotations
@@ -62,6 +67,9 @@ COLORS = {
     "none": "#b3bac5",
 }
 
+# the load chart, kept in a neutral blue so it doesn't read as a status
+LOAD_COLOR = "#5b8def"
+
 # the current status shown in the header: (text, color)
 OPERATIONAL = ("Operational", "green")
 DEGRADED = ("Degraded", "yellow")
@@ -76,6 +84,7 @@ class Check:
     time: datetime
     processor: str
     up: bool
+    load: float | None = None  # the processor's load, 0 to 1
 
 
 @dataclass
@@ -83,6 +92,22 @@ class Cell:
     label: str
     up: int = 0
     total: int = 0
+    load_sum: float = 0.0
+    load_count: int = 0
+    load_peak: float | None = None
+
+    def add(self, check: Check) -> None:
+        self.total += 1
+        self.up += check.up
+        if check.load is not None:
+            self.load_sum += check.load
+            self.load_count += 1
+            self.load_peak = max(self.load_peak or 0.0, check.load)
+
+    @property
+    def load(self) -> float | None:
+        """The mean load in this tick."""
+        return self.load_sum / self.load_count if self.load_count else None
 
     @property
     def ratio(self) -> float | None:
@@ -104,11 +129,13 @@ def read_csv(path: Path) -> list[Check]:
         for row in csv.DictReader(f):
             try:
                 when = datetime.strptime(row["checked_at"], LOG_TIME_FORMAT)
+                load = row.get("load") or None
                 checks.append(
                     Check(
                         when.replace(tzinfo=timezone.utc),
                         row["processor"],
                         row["status"] == "OK",
+                        float(load) if load is not None else None,
                     )
                 )
             except (KeyError, TypeError, ValueError):
@@ -130,13 +157,28 @@ def load_checks(data_dir: Path, since: datetime | None = None) -> list[Check]:
     return sorted(checks, key=lambda c: c.time)
 
 
+def mean(values: t.Sequence[float]) -> float | None:
+    return sum(values) / len(values) if values else None
+
+
 def service_checks(checks: list[Check], processors: list[str]) -> list[Check]:
-    """One check per run: up if any of the processors was up in that run."""
-    runs: dict[datetime, bool] = {}
+    """
+    One check per run: up if any of the processors was up in that run, with the
+    mean load of the processors.
+    """
+    runs: dict[datetime, list[Check]] = {}
     for check in checks:
         if check.processor in processors:
-            runs[check.time] = runs.get(check.time, False) or check.up
-    return [Check(when, SERVICE, up) for when, up in sorted(runs.items())]
+            runs.setdefault(check.time, []).append(check)
+    return [
+        Check(
+            when,
+            SERVICE,
+            any(c.up for c in run),
+            mean([c.load for c in run if c.load is not None]),
+        )
+        for when, run in sorted(runs.items())
+    ]
 
 
 def period_start(when: datetime, period: timedelta) -> datetime:
@@ -173,9 +215,7 @@ def build_rows(checks: t.Iterable[Check], now: datetime) -> dict[Row, list[Cell]
         for row in ROWS:
             idx = (check.time - firsts[row]) // row.period
             if 0 <= idx < TICKS:
-                cell = rows[row][idx]
-                cell.total += 1
-                cell.up += check.up
+                rows[row][idx].add(check)
     return rows
 
 
@@ -183,6 +223,22 @@ def window_uptime(cells: list[Cell]) -> str:
     up = sum(c.up for c in cells)
     total = sum(c.total for c in cells)
     return f"{100 * up / total:.2f} % uptime" if total else "No data"
+
+
+def window_load(cells: list[Cell]) -> str:
+    count = sum(c.load_count for c in cells)
+    if not count:
+        return ""
+    return f"{100 * sum(c.load_sum for c in cells) / count:.0f} % mean load"
+
+
+def current_load(checks: list[Check], processors: list[str]) -> float | None:
+    """The mean load of the processors in the latest run that recorded one."""
+    loaded = [c for c in checks if c.processor in processors and c.load is not None]
+    if not loaded:
+        return None
+    latest = max(c.time for c in loaded)
+    return mean([c.load for c in loaded if c.time == latest and c.load is not None])
 
 
 def current_status(checks: list[Check], processors: list[str]) -> tuple[str, str]:
@@ -201,11 +257,30 @@ FONT = "-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif"
 MUTED = "#8c959f"
 
 
-def render_svg(title: str, status: tuple[str, str], rows: dict[Row, list[Cell]]) -> str:
-    width, bar_h, gap = 640, 34, 2
-    top, row_h = 44, 78
-    height = top + row_h * len(rows) - 14
+# (color, opacity, label) for each legend entry
+LEGEND = (
+    ("green", 1.0, "Passed (≤1 failure)"),
+    ("yellow", 1.0, "Some failed"),
+    ("red", 1.0, "All failed"),
+    ("none", 1.0, "No checks"),
+    ("load", 1.0, "Mean load"),
+    ("load", 0.3, "Peak load"),
+)
+
+
+def render_svg(
+    title: str,
+    status: tuple[str, str],
+    rows: dict[Row, list[Cell]],
+    load: float | None = None,
+) -> str:
+    width, gap = 640, 2
+    bar_h, load_h = 34, 22  # the status bar and the load chart under it
+    top, row_h = 44, 108
+    legend_y = top + row_h * len(rows) + 4
+    height = legend_y + 12
     step = (width + gap) / TICKS
+    tick_w = step - gap
     status_text, status_color = status
 
     def text(x: float, y: float, body: str, **attrs: str | int) -> str:
@@ -216,11 +291,12 @@ def render_svg(title: str, status: tuple[str, str], rows: dict[Row, list[Cell]])
             f"{escape(body)}</text>"
         )
 
+    header = status_text if load is None else f"{status_text} · load {100 * load:.0f}%"
     out = [
         (
             f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" '
             f'height="{height}" viewBox="0 0 {width} {height}" role="img" '
-            f'aria-label="{escape(title)}: {status_text}">'
+            f'aria-label="{escape(title)}: {escape(header)}">'
         ),
         text(0, 18, title, font_size=16, font_weight=600),
         f'<circle cx="{width - 6}" cy="13" r="5" fill="{COLORS[status_color]}"/>',
@@ -234,34 +310,71 @@ def render_svg(title: str, status: tuple[str, str], rows: dict[Row, list[Cell]])
             font_weight=600,
         ),
     ]
+    if load is not None:
+        # sits to the left of the status, which is right aligned
+        out.append(
+            text(
+                width - 18 - 8.6 * len(status_text) - 10,
+                18,
+                f"load {100 * load:.0f}%",
+                font_size=13,
+                text_anchor="end",
+            )
+        )
     for i, (row, cells) in enumerate(rows.items()):
         y = top + i * row_h
+        load_bottom = y + bar_h + 4 + load_h
         out.append(f'<g aria-label="{escape(row.name)}">')
         for j, cell in enumerate(cells):
+            x = j * step
             ratio = cell.ratio
             tip = (
                 f"{cell.label}: {100 * ratio:.1f}% up ({cell.up}/{cell.total})"
                 if ratio is not None
                 else f"{cell.label}: no data"
             )
+            if cell.load is not None:
+                tip += f", load {100 * cell.load:.0f}%"
             out.append(
-                f'<rect x="{j * step:.2f}" y="{y}" width="{step - gap:.2f}" '
+                f'<rect x="{x:.2f}" y="{y}" width="{tick_w:.2f}" '
                 f'height="{bar_h}" rx="1.5" fill="{COLORS[cell.color]}">'
                 f"<title>{escape(tip)}</title></rect>"
             )
+            for value, opacity in ((cell.load_peak, 0.3), (cell.load, 1.0)):
+                if value is None:
+                    continue
+                h = max(1.0, load_h * min(value, 1.0))
+                out.append(
+                    f'<rect x="{x:.2f}" y="{load_bottom - h:.2f}" '
+                    f'width="{tick_w:.2f}" height="{h:.2f}" fill="{LOAD_COLOR}" '
+                    f'fill-opacity="{opacity}"/>'
+                )
+        # the load chart's baseline, so an idle node still shows a chart
+        out.append(
+            f'<line x1="0" y1="{load_bottom + 0.5}" x2="{width}" '
+            f'y2="{load_bottom + 0.5}" stroke="{MUTED}" stroke-opacity="0.4"/>'
+        )
         out.append("</g>")
-        caption_y = y + bar_h + 18
+        caption_y = load_bottom + 18
+        middle = " · ".join(p for p in (window_uptime(cells), window_load(cells)) if p)
         out += [
             text(0, caption_y, row.since, font_size=12),
-            text(
-                width / 2,
-                caption_y,
-                window_uptime(cells),
-                font_size=12,
-                text_anchor="middle",
-            ),
+            text(width / 2, caption_y, middle, font_size=12, text_anchor="middle"),
             text(width, caption_y, row.until, font_size=12, text_anchor="end"),
         ]
+
+    # the legend along the bottom, each entry placed after the last one
+    x = 0.0
+    for color, opacity, label in LEGEND:
+        fill = LOAD_COLOR if color == "load" else COLORS[color]
+        out += [
+            (
+                f'<rect x="{x:.2f}" y="{legend_y - 9}" width="10" height="10" '
+                f'rx="1.5" fill="{fill}" fill-opacity="{opacity}"/>'
+            ),
+            text(x + 14, legend_y, label, font_size=11),
+        ]
+        x += 14 + 6.3 * len(label) + 18  # about 6.3px a character at 11px
     out.append("</svg>")
     return "\n".join(out) + "\n"
 
@@ -275,19 +388,20 @@ def render(
     out_dir.mkdir(parents=True, exist_ok=True)
     written = []
     targets = [
-        (
-            SERVICE,
-            "APPS service",
-            current_status(checks, processors),
-            service_checks(checks, processors),
-        )
+        (SERVICE, "APPS service", processors, service_checks(checks, processors))
     ]
     for proc in processors:
-        subset = [c for c in checks if c.processor == proc]
-        targets.append((proc, proc, current_status(subset, [proc]), subset))
-    for stem, title, status, subset in targets:
+        targets.append((proc, proc, [proc], [c for c in checks if c.processor == proc]))
+    for stem, title, procs, subset in targets:
         path = out_dir / f"{stem}.svg"
-        path.write_text(render_svg(title, status, build_rows(subset, now)))
+        path.write_text(
+            render_svg(
+                title,
+                current_status(checks, procs),
+                build_rows(subset, now),
+                current_load(checks, procs),
+            )
+        )
         written.append(path)
     return written
 
