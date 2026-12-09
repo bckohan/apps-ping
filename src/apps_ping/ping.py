@@ -42,7 +42,7 @@ import traceback
 import typing as t
 import warnings
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import requests
@@ -115,7 +115,7 @@ class Ping:
             name=data["name"],
             processor=match.group("processor") or data.get("location"),
             uploaded=datetime.strptime(match.group("time"), NAME_TIME_FORMAT).replace(
-                tzinfo=timezone.utc
+                tzinfo=UTC
             ),
             state=data.get("state", ""),
             flags=data.get("flags") or [],
@@ -421,7 +421,7 @@ def run(
     :return: A short note on what happened, empty if a new ping was uploaded.
     :raises PingProblem: on any condition the user should be notified of
     """
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     should_upload = True
     problem: PingProblem | None = None
     if pings:
@@ -451,7 +451,7 @@ def run(
     return "" if should_upload else "previous ping still processing"
 
 
-CSV_FIELDS = (
+CSV_FIELDS: tuple[str, ...] = (
     "checked_at",
     "processor",
     "status",
@@ -476,7 +476,7 @@ def node_load(apps: APPS, processor: str) -> dict[str, float]:
         if client is None:
             raise ValueError("unknown processor")
         ok, meta = client.ping()
-        if not ok:
+        if not ok or not isinstance(meta, dict):
             raise ValueError(meta)
         return {col: float(meta[key]) for col, key in LOAD_FIELDS.items()}
     except Exception as err:  # noqa: BLE001 - the load is extra information
@@ -560,9 +560,9 @@ def failure_streak(data_dir: Path, processor: str, now: datetime) -> Streak:
             for row in csv.DictReader(f):
                 try:
                     when = datetime.strptime(row["checked_at"], LOG_TIME_FORMAT)
-                except (KeyError, TypeError, ValueError):
+                except KeyError, TypeError, ValueError:
                     continue
-                rows.append((when.replace(tzinfo=timezone.utc), row["status"]))
+                rows.append((when.replace(tzinfo=UTC), row["status"]))
     rows.sort()
     streak = Streak(last=rows[-1][0] if rows else None)
     for when, status in reversed(rows):
@@ -643,7 +643,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if not args.processors:
         parser.error("no processors configured")
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     # processor -> (status, note)
     results: dict[str, tuple[str, str]] = {}

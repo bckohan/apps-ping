@@ -4,9 +4,9 @@ This file is for Claude Code and other Claude-based AI assistants working in thi
 
 ## What This Repo Is
 
-**apps-ping** — A Python package.
-
-A Python library. Source lives in `src/apps_ping/`. Tests are in `tests/`. Documentation is in `doc/`.
+**apps-ping** — an end-to-end health check of JPL's APPS precise point
+positioning service. It runs as a GitHub Actions workflow every 16 minutes; see
+the README for how a check works, the results data and the uptime images.
 
 ## Tooling
 
@@ -14,26 +14,23 @@ Uses `just` as a task runner, `uv` for dependency management, and `hatchling` as
 
 ### Setup
 ```bash
-just setup        # create .venv + install pre-commit hooks
-just install      # sync all dev dependencies
+just setup        # create .venv and install the dev dependencies
+just install      # sync the dev dependencies
 ```
 
 ### Tests
 ```bash
 just test                              # run tests against project venv (fast iteration)
-just test tests/test_foo.py            # run a specific file
+just test tests/test_ping.py           # run a specific file
 just test-all                          # run full suite in an isolated environment
-just test-all -p 3.12                  # run full suite against a specific python
-just coverage                          # combine and report coverage
 ```
 
-`just test` uses the project venv with `--no-sync` for speed. `just test-all` runs in a fully isolated environment and accepts any `uv run` flags (e.g. `-p 3.12 --resolution lowest-direct`).
+`just test` uses the project venv with `--no-sync` for speed. `just test-all` runs in a fully isolated environment and accepts any `uv run` flags.
 
 ### Linting / Formatting
 ```bash
 just fix          # auto-fix lint + format
-just check        # all static checks without modifying files
-just prek         # run pre-commit hooks
+just check        # all static checks (lint, format, mypy, pyright) without modifying files
 ```
 
 ### Type Checking
@@ -42,28 +39,17 @@ just check-types  # mypy + pyright (project venv)
 just check-types-isolated   # mypy + pyright in isolated env
 ```
 
-### Docs
-```bash
-just docs         # build Sphinx HTML and open in browser
-just docs-live    # live-reload dev server
-just check-docs   # lint docs with doc8
-```
-
-### Release
-```bash
-just release 1.2.3   # validates version, tags, and pushes tag to GitHub
-```
-
-## Test Strategy
-
-CI tests the full matrix of supported Python versions on Linux, plus the oldest and
-newest Python on Windows and macOS. Lower dependency bounds are tested with
-`--resolution lowest-direct` on the oldest supported Python.
-
 ## Project Structure
 
 ```
-src/apps_ping/   # library source
-tests/                               # pytest test suite
-doc/source/                          # Sphinx documentation source
+src/apps_ping/ping.py    # the check: verify the last submission, upload a new one, notify
+src/apps_ping/uptime.py  # renders the uptime SVGs from the results CSVs
+tests/                   # pytest test suite
+data/                    # the RINEX file that is submitted
+dispatcher/              # Cloudflare Worker that triggers the workflow every 16 minutes
+.github/workflows/       # the ping workflow
 ```
+
+Results are committed to the separate `data` branch, never to `main`.
+`.apps_settings` holds the APPS credential: it is gitignored and must never be
+committed or printed.

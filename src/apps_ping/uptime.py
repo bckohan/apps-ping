@@ -34,7 +34,7 @@ import csv
 import os
 import typing as t
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from html import escape
 from pathlib import Path
 
@@ -132,13 +132,13 @@ def read_csv(path: Path) -> list[Check]:
                 load = row.get("load") or None
                 checks.append(
                     Check(
-                        when.replace(tzinfo=timezone.utc),
+                        when.replace(tzinfo=UTC),
                         row["processor"],
                         row["status"] == "OK",
                         float(load) if load is not None else None,
                     )
                 )
-            except (KeyError, TypeError, ValueError):
+            except KeyError, TypeError, ValueError:
                 continue
     return checks
 
@@ -187,7 +187,7 @@ def period_start(when: datetime, period: timedelta) -> datetime:
 
     Periods are counted from a Monday, so multi-week periods start on Mondays.
     """
-    epoch = datetime(1970, 1, 5, tzinfo=timezone.utc)
+    epoch = datetime(1970, 1, 5, tzinfo=UTC)
     return when - (when - epoch) % period
 
 
@@ -382,7 +382,7 @@ def render_svg(
 def render(
     data_dir: Path, out_dir: Path, processors: list[str], now: datetime | None = None
 ) -> list[Path]:
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     oldest = max(row.period * TICKS for row in ROWS)
     checks = load_checks(data_dir, since=now - oldest)
     out_dir.mkdir(parents=True, exist_ok=True)
