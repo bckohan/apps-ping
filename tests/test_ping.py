@@ -158,15 +158,15 @@ def test_previous_success_uploads_and_approves():
 
 def test_position_within_tolerance_is_fine():
     apps = FakeAPPS([sub("a", 60, Data.RETRIEVED)], states=[Data.VERIFIED])
-    apps.result = FakeResponse(results_archive((0.015, -0.020, 0.010)))  # 15.5 mm
+    apps.result = FakeResponse(results_archive((0.010, -0.010, 0.010)))  # 17.3 mm
     run(apps)
     assert len(apps.uploads) == 1
 
 
 def test_position_off_notifies_but_still_uploads():
     apps = FakeAPPS([sub("a", 60, Data.AVAILABLE)], states=[Data.VERIFIED])
-    apps.result = FakeResponse(results_archive((0.030, 0.0, -0.030)))  # 24.5 mm
-    with pytest.raises(PingProblem, match=r"24\.5 mm RMS .*dX=\+30\.0, dY=\+0\.0"):
+    apps.result = FakeResponse(results_archive((0.030, 0.0, -0.030)))  # 42.4 mm
+    with pytest.raises(PingProblem, match=r"42\.4 mm from .*dX=\+30\.0, dY=\+0\.0"):
         run(apps)
     assert len(apps.uploads) == 1
 

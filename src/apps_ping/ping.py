@@ -8,7 +8,7 @@ Every configured processor is checked independently. For each one:
 
 1. Find the most recent ping submission and check it:
 
-   * processed, and its position is within ``TOLERANCE_M`` RMS of
+   * processed, and its position is within ``TOLERANCE_M`` (3D distance) of
      ``REFERENCE_XYZ`` -> fine
    * processed, but the position is off or can't be read from the results ->
      notify
@@ -84,7 +84,7 @@ IN_PROGRESS_STATES = {
 
 # The position of USN8 from data/usn83250.26o.gz, as APPS computed it (with JPL
 # Rapid products) for apps-ping-apps01ca-20261124T210803Z. Each new result
-# must land within TOLERANCE_M RMS of it.
+# must land within TOLERANCE_M of it, as a straight-line (3D) distance.
 REFERENCE_XYZ = (1112161.955049965, -4842854.681741786, 3985497.097385227)
 TOLERANCE_M = 0.020
 
@@ -247,8 +247,8 @@ def parse_position(summary: str) -> tuple[float, float, float]:
 
 
 def position_error(xyz: t.Sequence[float], ref: t.Sequence[float]) -> float:
-    """The RMS of the X, Y and Z differences, in meters."""
-    return math.sqrt(sum((a - b) ** 2 for a, b in zip(xyz, ref)) / len(ref))
+    """The straight-line (3D) distance between two XYZ positions, in meters."""
+    return math.dist(xyz, ref)
 
 
 def read_summary(archive: bytes) -> str:
@@ -273,7 +273,7 @@ def check_position(
     """
     Download the results of a processed ping and check its position.
 
-    :return: the RMS position error in meters
+    :return: the distance from the reference in meters
     :raises PingProblem: if the results can't be read or the position is off
     """
     try:
@@ -290,10 +290,10 @@ def check_position(
     deltas = ", ".join(
         f"d{axis}={1000 * (a - b):+.1f}" for axis, a, b in zip("XYZ", xyz, ref)
     )
-    log(f"Position is {1000 * error:.1f} mm RMS from the reference ({deltas} mm)")
+    log(f"Position is {1000 * error:.1f} mm from the reference ({deltas} mm)")
     if error > tolerance:
         raise PingProblem(
-            f"Submission {ping.name} position is {1000 * error:.1f} mm RMS from the "
+            f"Submission {ping.name} position is {1000 * error:.1f} mm from the "
             f"reference, over the {1000 * tolerance:.0f} mm limit ({deltas} mm)."
         )
     return error
