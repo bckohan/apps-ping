@@ -8,7 +8,10 @@ Every configured processor is checked independently. For each one:
 
 1. Find the most recent ping submission and check it:
 
-   * processed successfully -> fine
+   * processed, and its position is within ``TOLERANCE_M`` RMS of
+     ``REFERENCE_XYZ`` -> fine
+   * processed, but the position is off or can't be read from the results ->
+     notify
    * in the Error state, or carrying an error flag -> notify
    * still in progress and older than ``max_age`` -> notify (stuck)
    * still in progress and younger than ``max_age`` -> approve it if it is
@@ -28,9 +31,12 @@ from __future__ import annotations
 
 import argparse
 import csv
+import io
+import math
 import os
 import re
 import sys
+import tarfile
 import time
 import traceback
 import typing as t
@@ -75,6 +81,15 @@ IN_PROGRESS_STATES = {
     Data.PROCESSING,
     Data.DONE,
 }
+
+# The position of USN8 from data/usn83250.26o.gz, as APPS computed it (with JPL
+# Rapid products) for apps-ping-apps01ca-20261124T210803Z. Each new result
+# must land within TOLERANCE_M RMS of it.
+REFERENCE_XYZ = (1112161.955049965, -4842854.681741786, 3985497.097385227)
+TOLERANCE_M = 0.020
+
+# the file in the results archive with the final position
+SUMMARY_FILE = "gd2e_summary.txt"
 
 # how many errored ping submissions to keep around for inspection
 KEEP_ERRORED = 3
@@ -195,6 +210,7 @@ def check_previous(apps: APPS, prev: Ping, now: datetime, max_age: timedelta) ->
             raise PingProblem(
                 f"Submission {prev.name} finished with errors:\n" + "\n".join(flagged)
             )
+        check_position(apps, prev)
         log("Previous ping processed successfully.")
         return True
 
@@ -213,6 +229,74 @@ def check_previous(apps: APPS, prev: Ping, now: datetime, max_age: timedelta) ->
     raise PingProblem(
         f"Submission {prev.name} is in unexpected state {prev.state_name}"
     )
+
+
+def parse_position(summary: str) -> tuple[float, float, float]:
+    """
+    Read the PPP solution from a gd2e_summary.txt. It is the line after the
+    ``PPP Solution: XYZ`` header: ``<station> <X> <Y> <Z> <deltas...>``.
+    """
+    lines = iter(summary.splitlines())
+    for line in lines:
+        if "PPP Solution: XYZ" in line:
+            for row in lines:
+                if parts := row.split():
+                    x, y, z = (float(v) for v in parts[1:4])
+                    return x, y, z
+    raise ValueError("no PPP Solution: XYZ line")
+
+
+def position_error(xyz: t.Sequence[float], ref: t.Sequence[float]) -> float:
+    """The RMS of the X, Y and Z differences, in meters."""
+    return math.sqrt(sum((a - b) ** 2 for a, b in zip(xyz, ref)) / len(ref))
+
+
+def read_summary(archive: bytes) -> str:
+    """Pull gd2e_summary.txt out of a results archive, without writing to disk."""
+    with tarfile.open(fileobj=io.BytesIO(archive), mode="r:*") as tar:
+        for member in tar:
+            if (
+                member.isfile()
+                and Path(member.name).name == SUMMARY_FILE
+                and (f := tar.extractfile(member))
+            ):
+                return f.read().decode(errors="replace")
+    raise ValueError(f"no {SUMMARY_FILE} in the results")
+
+
+def check_position(
+    apps: APPS,
+    ping: Ping,
+    ref: t.Sequence[float] = REFERENCE_XYZ,
+    tolerance: float = TOLERANCE_M,
+) -> float:
+    """
+    Download the results of a processed ping and check its position.
+
+    :return: the RMS position error in meters
+    :raises PingProblem: if the results can't be read or the position is off
+    """
+    try:
+        resp = apps.download_result(ping.id, stream=False, write_to_disk=False)
+        if resp is None:
+            raise ValueError("APPS has no results to download")
+        resp.raise_for_status()
+        xyz = parse_position(read_summary(resp.content))
+    except Exception as err:
+        raise PingProblem(
+            f"Could not read the position from the results of {ping.name}: {err}"
+        ) from err
+    error = position_error(xyz, ref)
+    deltas = ", ".join(
+        f"d{axis}={1000 * (a - b):+.1f}" for axis, a, b in zip("XYZ", xyz, ref)
+    )
+    log(f"Position is {1000 * error:.1f} mm RMS from the reference ({deltas} mm)")
+    if error > tolerance:
+        raise PingProblem(
+            f"Submission {ping.name} position is {1000 * error:.1f} mm RMS from the "
+            f"reference, over the {1000 * tolerance:.0f} mm limit ({deltas} mm)."
+        )
+    return error
 
 
 def approve(apps: APPS, data_id: str, name: str) -> None:

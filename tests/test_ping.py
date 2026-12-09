@@ -1,5 +1,7 @@
 import csv
+import io
 import re
+import tarfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -35,6 +37,43 @@ ERROR_FLAG = {"level": DataFlag.ERROR, "header": "Data Editing Failed.", "detail
 OK_FLAG = {"level": DataFlag.SUCCESS, "header": "PPP Successful", "detail": None}
 
 
+SUMMARY = """---   Residual Summary:
+------------------------------------------------------------------
+---   IonoFreeL_1W_2W   included      4.714386e-03    2.411299e-02   -2.501957e-02      2630 (  99.8% )
+------------------------------------------------------------------
+
+                   PPP Solution: XYZ                                DeltaXYZ(Sol-Nom)               DeltaENV (meters)
+USN8 {0} {1} {2} 3.795E-02  -5.544E-01  -3.844E-01  -8.711E-02  -6.439E-01  1.855E-01
+
+"""
+
+
+def results_archive(
+    offset=(0.0, 0.0, 0.0), summary=SUMMARY, name="run/gd2e_summary.txt"
+):
+    """A results tarball whose position is REFERENCE_XYZ moved by offset meters."""
+    xyz = [f"{a + b!r}" for a, b in zip(ping.REFERENCE_XYZ, offset)]
+    files = {name: summary.format(*xyz), "run/APPS_summary.txt": "# not this one"}
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        for path, text in files.items():
+            data = text.encode()
+            info = tarfile.TarInfo(path)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    return buf.getvalue()
+
+
+class FakeResponse:
+    def __init__(self, content, status=200):
+        self.content = content
+        self.status = status
+
+    def raise_for_status(self):
+        if self.status >= 400:
+            raise RuntimeError(f"HTTP {self.status}")
+
+
 class FakeAPPS:
     def __init__(self, data=(), upload_state=Data.SUBMITTED, states=()):
         self.data = list(data)
@@ -46,6 +85,8 @@ class FakeAPPS:
         self.upload_error = None
         self.upload_errors = {}  # processor -> exception
         self.approve_ok = True
+        self.result = FakeResponse(results_archive())
+        self.downloaded = []
 
     def list_data(self, query=None):
         return list(self.data)
@@ -66,6 +107,11 @@ class FakeAPPS:
     def approve(self, uuid):
         self.approved.append(uuid)
         return self.approve_ok
+
+    def download_result(self, uuid, stream=True, write_to_disk=True):
+        assert not write_to_disk
+        self.downloaded.append(uuid)
+        return self.result
 
     def delete_data(self, uuid):
         self.deleted.append(uuid)
@@ -105,8 +151,46 @@ def test_previous_success_uploads_and_approves():
         states=[DataNotFound, Data.SUBMITTED, Data.VERIFIED],
     )
     run(apps)
+    assert apps.downloaded == ["a"]
     assert len(apps.uploads) == 1
     assert apps.approved == ["new"]
+
+
+def test_position_within_tolerance_is_fine():
+    apps = FakeAPPS([sub("a", 60, Data.RETRIEVED)], states=[Data.VERIFIED])
+    apps.result = FakeResponse(results_archive((0.015, -0.020, 0.010)))  # 15.5 mm
+    run(apps)
+    assert len(apps.uploads) == 1
+
+
+def test_position_off_notifies_but_still_uploads():
+    apps = FakeAPPS([sub("a", 60, Data.AVAILABLE)], states=[Data.VERIFIED])
+    apps.result = FakeResponse(results_archive((0.030, 0.0, -0.030)))  # 24.5 mm
+    with pytest.raises(PingProblem, match=r"24\.5 mm RMS .*dX=\+30\.0, dY=\+0\.0"):
+        run(apps)
+    assert len(apps.uploads) == 1
+
+
+@pytest.mark.parametrize(
+    "result, match",
+    [
+        (None, "no results to download"),
+        (FakeResponse(b"", status=404), "HTTP 404"),
+        (FakeResponse(b"not a tarball"), "Could not read the position"),
+        (FakeResponse(results_archive(name="run/other.txt")), "no gd2e_summary.txt"),
+        (FakeResponse(results_archive(summary="no solution {0}{1}{2}")), "no PPP"),
+    ],
+)
+def test_unreadable_results_notify(result, match):
+    apps = FakeAPPS([sub("a", 60, Data.AVAILABLE)], states=[Data.VERIFIED])
+    apps.result = result
+    with pytest.raises(PingProblem, match=match):
+        run(apps)
+
+
+def test_parse_position_from_real_summary():
+    archive = Path(__file__).parent / "data" / "gd2e_summary.txt"
+    assert ping.parse_position(archive.read_text()) == ping.REFERENCE_XYZ
 
 
 def test_previous_error_notifies_but_still_uploads():

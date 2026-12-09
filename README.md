@@ -85,7 +85,10 @@ started at 7 minutes past every hour by a Cloudflare Worker (see
 
 1. Finds the newest submission named `apps-ping-<processor>-<time>` and checks
    it:
-   * Processed, with results Available or Retrieved: fine.
+   * Processed (results Available or Retrieved): download the results and
+     read the position from `gd2e_summary.txt`. If it is within 20 mm RMS of
+     the reference position, that's fine. Otherwise, or if the results can't
+     be read: **notify**.
    * In the Error state, or carrying an error flag: **notify**.
    * Still in progress after more than 60 minutes: **notify** (stuck).
    * Still in progress but newer than that: approve it if it is waiting on
@@ -97,6 +100,11 @@ started at 7 minutes past every hour by a Cloudflare Worker (see
    waits up to 10 minutes for it to be verified, and approves it. Any upload,
    verification or approval failure **notifies** straight away. Whether it
    processes is checked by the next run.
+
+The reference position is USN8's position from this data file, as APPS
+computed it on 2026-11-24 (`REFERENCE_XYZ` in
+[`ping.py`](src/apps_ping/ping.py)). The RMS is taken over the X, Y and Z
+differences, so the 3D distance can be up to about 35 mm.
 
 After a problem it still uploads a fresh submission, so the next run checks the
 new one instead of reporting the same problem again. During an outage this
