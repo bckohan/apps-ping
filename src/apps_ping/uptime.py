@@ -1,5 +1,5 @@
 """
-Render uptime bars from ``ping.log`` as SVG images for the README.
+Render uptime bars from the monthly results CSVs as SVG images for the README.
 
 Each image has four rows covering rolling windows that end now (UTC):
 
@@ -21,6 +21,7 @@ The *service* image counts a run as up if any processor succeeded in it.
 from __future__ import annotations
 
 import argparse
+import csv
 import os
 import typing as t
 from dataclasses import dataclass
@@ -85,22 +86,37 @@ class Cell:
         return "red"
 
 
-def parse_log(path: Path) -> list[Check]:
+def read_csv(path: Path) -> list[Check]:
+    """Read one results file, skipping rows that don't parse."""
     checks: list[Check] = []
-    if not path.exists():
-        return checks
-    for line in path.read_text().splitlines():
-        parts = line.split(maxsplit=3)
-        if len(parts) < 3:
-            continue
-        try:
-            when = datetime.strptime(parts[0], LOG_TIME_FORMAT).replace(
-                tzinfo=timezone.utc
-            )
-        except ValueError:
-            continue
-        checks.append(Check(when, parts[1], parts[2] == "OK"))
+    with path.open(newline="") as f:
+        for row in csv.DictReader(f):
+            try:
+                when = datetime.strptime(row["checked_at"], LOG_TIME_FORMAT)
+                checks.append(
+                    Check(
+                        when.replace(tzinfo=timezone.utc),
+                        row["processor"],
+                        row["status"] == "OK",
+                    )
+                )
+            except (KeyError, TypeError, ValueError):
+                continue
     return checks
+
+
+def load_checks(data_dir: Path, since: datetime | None = None) -> list[Check]:
+    """
+    Read the checks in ``<data_dir>/<processor>/<year>/<mm>.csv``, oldest first.
+
+    Months that end before ``since`` are not read.
+    """
+    first = f"{since:%Y/%m}" if since else ""
+    checks: list[Check] = []
+    for path in data_dir.glob("*/*/*.csv"):
+        if f"{path.parent.name}/{path.stem}" >= first:
+            checks.extend(read_csv(path))
+    return sorted(checks, key=lambda c: c.time)
 
 
 def service_checks(checks: list[Check], processors: list[str]) -> list[Check]:
@@ -207,10 +223,11 @@ def render_svg(title: str, rows: dict[str, list[Cell]]) -> str:
 
 
 def render(
-    log: Path, out_dir: Path, processors: list[str], now: datetime | None = None
+    data_dir: Path, out_dir: Path, processors: list[str], now: datetime | None = None
 ) -> list[Path]:
     now = now or datetime.now(timezone.utc)
-    checks = parse_log(log)
+    oldest = max(row.period * row.cells for row in ROWS)
+    checks = load_checks(data_dir, since=now - oldest)
     out_dir.mkdir(parents=True, exist_ok=True)
     written = []
     targets = [(SERVICE, "APPS service", service_checks(checks, processors))]
@@ -225,8 +242,12 @@ def render(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Render uptime SVGs from ping.log.")
-    parser.add_argument("log", type=Path, help="The ping log to read.")
+    parser = argparse.ArgumentParser(
+        description="Render uptime SVGs from the results CSVs."
+    )
+    parser.add_argument(
+        "data", type=Path, help="Directory of <processor>/<year>/<mm>.csv files."
+    )
     parser.add_argument("out", type=Path, help="Directory to write SVGs to.")
     parser.add_argument(
         "--processors",
@@ -237,6 +258,6 @@ def main(argv: list[str] | None = None) -> int:
         help="Comma separated processor labels (env: APPS_PING_PROCESSORS).",
     )
     args = parser.parse_args(argv)
-    for path in render(args.log, args.out, args.processors):
+    for path in render(args.data, args.out, args.processors):
         print(f"Wrote {path}")
     return 0

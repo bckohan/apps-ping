@@ -20,20 +20,35 @@ def test_cell_colors():
     assert Cell("x", up=0, total=24).color == "red"
 
 
-def test_parse_log_skips_junk(tmp_path):
-    log = tmp_path / "ping.log"
-    log.write_text(
-        "2026-11-22T04:39:50Z OK\n"  # legacy line without a processor
-        "garbage line here\n"
-        "2026-11-22T05:17:00Z apps01ca OK previous ping still processing\n"
-        "2026-11-22T06:17:00Z apps01ca FAIL Upload failed\n"
+HEADER = "checked_at,processor,status,detail\n"
+
+
+def write_csv(data, processor, year, month, *rows):
+    path = data / processor / year / f"{month}.csv"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(HEADER + "".join(f"{row}\n" for row in rows))
+
+
+def test_load_checks_skips_junk_and_old_months(tmp_path):
+    write_csv(
+        tmp_path,
+        "apps01ca",
+        "2026",
+        "11",
+        "garbage line here",
+        "2026-11-22T05:17:00Z,apps01ca,OK,previous ping still processing",
+        "2026-11-22T06:17:00Z,apps01ca,FAIL,Upload failed",
     )
-    checks = uptime.parse_log(log)
-    assert [(c.processor, c.up) for c in checks] == [
-        ("apps01ca", True),
-        ("apps01ca", False),
+    write_csv(tmp_path, "apps02", "2026", "10", "2026-10-31T23:00:00Z,apps02,OK,")
+    write_csv(tmp_path, "apps02", "2025", "12", "2025-12-01T00:00:00Z,apps02,OK,")
+    checks = uptime.load_checks(tmp_path, since=datetime(2026, 1, 15))
+    assert [(c.time.month, c.processor, c.up) for c in checks] == [
+        (10, "apps02", True),
+        (11, "apps01ca", True),
+        (11, "apps01ca", False),
     ]
-    assert uptime.parse_log(tmp_path / "missing.log") == []
+    assert len(uptime.load_checks(tmp_path)) == 4
+    assert uptime.load_checks(tmp_path / "missing") == []
 
 
 def test_service_is_up_if_any_processor_is_up():
@@ -96,11 +111,10 @@ def test_build_rows_buckets():
 
 
 def test_render_writes_valid_svgs(tmp_path):
-    log = tmp_path / "ping.log"
-    log.write_text(
-        "2026-11-22T05:17:00Z apps01ca OK\n2026-11-22T05:17:00Z apps02 FAIL boom\n"
-    )
-    written = uptime.render(log, tmp_path / "out", ["apps01ca", "apps02"], NOW)
+    data = tmp_path / "data"
+    write_csv(data, "apps01ca", "2026", "11", "2026-11-22T05:17:00Z,apps01ca,OK,")
+    write_csv(data, "apps02", "2026", "11", "2026-11-22T05:17:00Z,apps02,FAIL,boom")
+    written = uptime.render(data, tmp_path / "out", ["apps01ca", "apps02"], NOW)
     assert [p.name for p in written] == ["service.svg", "apps01ca.svg", "apps02.svg"]
     for path in written:
         root = ElementTree.fromstring(path.read_text())

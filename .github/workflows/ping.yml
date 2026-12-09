@@ -4,9 +4,13 @@ name: APPS Ping
 # previous ping submission processed, then uploads a new one and approves it
 # (see src/apps_ping/ping.py). Problems are pushed to
 # ntfy.sh. Schedules run only from the default branch, are in UTC and may be
-# delayed by GitHub under load. Every run appends a line per processor to
-# ping.log, re-renders the uptime images in uptime/ and commits them, which also keeps GitHub from disabling the schedule after 60
-# days of repository inactivity.
+# delayed by GitHub under load.
+#
+# Results are kept on the separate `data` branch, so main doesn't get a commit
+# every hour. Every run appends a row per processor to
+# data/<processor>/<year>/<mm>.csv there, re-renders the uptime images in
+# uptime/ and commits them. Once a month is over, its CSVs are published as a
+# GitHub release.
 #
 # The primary trigger is the Cloudflare Worker in dispatcher/, which starts
 # this workflow through workflow_dispatch at 7 past every hour. GitHub's own
@@ -17,7 +21,7 @@ on:
   #   - cron: "17 * * * *"
   workflow_dispatch:
 
-# Needed to commit ping.log back to main.
+# Needed to commit results to the data branch and publish monthly releases.
 permissions:
   contents: write
 
@@ -43,15 +47,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: ping.log
-          sparse-checkout-cone-mode: false
+          ref: data
 
       - name: Check for a recent ping
         id: check
         run: |
           run=true
-          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ -s ping.log ]; then
-            last=$(tail -n1 ping.log | cut -d' ' -f1)
+          last=$(find data -name '*.csv' -exec tail -n1 {} \; 2>/dev/null \
+            | cut -d, -f1 | grep '^[0-9]' | sort | tail -n1)
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ -n "$last" ]; then
             # an unparseable line counts as old, so the ping still runs
             last_s=$(date -u -d "$last" +%s 2>/dev/null) || last_s=0
             age=$(( $(date -u +%s) - last_s ))
@@ -70,6 +74,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The results live on the data branch, checked out next to the code.
+      - uses: actions/checkout@v4
+        with:
+          ref: data
+          path: store
+
       - name: Install uv
         uses: astral-sh/setup-uv@v5
 
@@ -87,26 +97,55 @@ jobs:
         id: ping
         env:
           APPS_SETTINGS_FILE: ${{ runner.temp }}/apps_settings
-        run: uv run --no-sync apps-ping data/usn83250.26o.gz --log ping.log
+        run: uv run --no-sync apps-ping data/usn83250.26o.gz --data store/data
 
-      # These run whether the ping passed or failed, as long as it wrote a line.
+      # These run whether the ping passed or failed, as long as it wrote results.
       - name: Render uptime images
-        if: always() && hashFiles('ping.log') != ''
-        run: uv run --no-sync apps-ping-uptime ping.log uptime
+        if: always() && hashFiles('store/data/**/*.csv') != ''
+        run: uv run --no-sync apps-ping-uptime store/data store/uptime
 
-      - name: Commit ping log
-        if: always() && hashFiles('ping.log') != ''
+      - name: Commit results
+        id: commit
+        if: always() && hashFiles('store/data/**/*.csv') != ''
+        working-directory: store
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add ping.log uptime
+          git add data uptime
           git diff --cached --quiet && exit 0
-          git commit -q -m "ping: $(tail -n1 ping.log | cut -c1-72)"
+          summary=$(git diff --cached -U0 -- data | grep '^+[0-9]' | cut -d, -f1-3 | tr ',\n' '  ')
+          git commit -q -m "ping: ${summary:0:200}"
           for attempt in 1 2 3; do
-            git pull -q --rebase origin "$GITHUB_REF_NAME" && git push -q origin "HEAD:$GITHUB_REF_NAME" && exit 0
+            git pull -q --rebase origin data && git push -q origin HEAD:data && exit 0
             sleep 5
           done
           exit 1
+
+      # Publishes every finished month that has no release yet, so a missed
+      # run catches up on the next one.
+      - name: Release finished months
+        if: always() && steps.commit.outcome == 'success'
+        working-directory: store
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          current=$(date -u +%Y/%m)
+          released=$(gh release list --limit 1000 --json tagName --jq '.[].tagName')
+          for month in $(find data -name '*.csv' | sed -E 's#^data/[^/]+/##; s#\.csv$##' | sort -u); do
+            [[ "$month" < "$current" ]] || continue
+            name=${month/\//-}
+            grep -qx "data-$name" <<<"$released" && continue
+            assets=()
+            for file in data/*/"$month".csv; do
+              processor=$(cut -d/ -f2 <<<"$file")
+              cp "$file" "$RUNNER_TEMP/$processor-$name.csv"
+              assets+=("$RUNNER_TEMP/$processor-$name.csv")
+            done
+            gh release create "data-$name" "${assets[@]}" --target data \
+              --title "Ping results $name" \
+              --notes "Hourly APPS ping results for $name, one CSV per processor."
+          done
 
       # Catches failures the ping script could not report itself (setup
       # failures, a missing secret, etc).

@@ -1,3 +1,4 @@
+import csv
 import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -185,6 +186,30 @@ def test_auto_approved_upload_is_fine():
     assert apps.approved == []
 
 
+def test_done_is_still_in_progress():
+    apps = FakeAPPS([sub("a", 30, Data.DONE)])
+    run(apps)
+    assert apps.uploads == []
+    apps = FakeAPPS([sub("a", 61, Data.DONE)], states=[Data.VERIFIED])
+    with pytest.raises(PingProblem, match="stuck in Done"):
+        run(apps)
+
+
+def test_write_record_layout(tmp_path):
+    nov = datetime(2026, 11, 30, 23, 7, 1, tzinfo=timezone.utc)
+    dec = datetime(2026, 12, 1, 0, 7, 2, tzinfo=timezone.utc)
+    ping.write_record(tmp_path, nov, PROC, "OK")
+    ping.write_record(tmp_path, nov, PROC, "FAIL", 'bad, "quoted"\nnote')
+    path = ping.write_record(tmp_path, dec, PROC, "OK")
+    assert path == tmp_path / PROC / "2026" / "12.csv"
+    assert (tmp_path / PROC / "2026" / "11.csv").read_text() == (
+        "checked_at,processor,status,detail\n"
+        "2026-11-30T23:07:01Z,apps01ca,OK,\n"
+        '2026-11-30T23:07:01Z,apps01ca,FAIL,"bad, ""quoted"" note"\n'
+    )
+    assert path.read_text().splitlines()[1] == "2026-12-01T00:07:02Z,apps01ca,OK,"
+
+
 def test_ping_name_parsing():
     legacy = ping.Ping.from_data(
         {"id": "a", "name": "apps-ping-20261121T120000Z", "location": "apps01ca"}
@@ -225,9 +250,19 @@ def main(monkeypatch, tmp_path, apps, *args, notified=None):
     monkeypatch.setattr(
         ping, "notify", lambda title, msg: sent.append((title, msg)) or True
     )
-    log = tmp_path / "ping.log"
-    code = ping.main([str(FILE), "--log", str(log), *args])
-    return code, log.read_text() if log.exists() else ""
+    data = tmp_path / "data"
+    code = ping.main([str(FILE), "--data", str(data), *args])
+    return code, read_records(data)
+
+
+def read_records(data):
+    """All CSV rows under data as '<checked_at> <processor> <status> [detail]'."""
+    lines = []
+    for path in sorted(data.glob("*/*/*.csv")):
+        with path.open(newline="") as f:
+            for row in csv.DictReader(f):
+                lines.append(" ".join(v for v in row.values() if v))
+    return "".join(f"{line}\n" for line in lines)
 
 
 STAMP = r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ"
@@ -316,9 +351,9 @@ def test_main_unexpected_error_marks_all_processors(monkeypatch, tmp_path):
         raise ValueError("bad\ncredential")
 
     monkeypatch.setattr(ping, "APPS", bad)
-    log = tmp_path / "ping.log"
-    assert ping.main([str(FILE), "--log", str(log), "--processors", "a,b"]) == 1
-    lines = log.read_text().splitlines()
+    data = tmp_path / "data"
+    assert ping.main([str(FILE), "--data", str(data), "--processors", "a,b"]) == 1
+    lines = read_records(data).splitlines()
     assert lines[0].endswith(" a ERROR ValueError: bad")
     assert lines[1].endswith(" b ERROR ValueError: bad")
     assert sent[0][0] == "APPS service DOWN"

@@ -224,5 +224,6 @@ __marimo__/
 
 .apps_settings
 
-# hourly ping results, committed by the workflow
-!ping.log
+# local test runs
+/results/
+/uptime/

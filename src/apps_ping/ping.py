@@ -27,6 +27,7 @@ All problems found in one invocation are sent as a single notification.
 from __future__ import annotations
 
 import argparse
+import csv
 import os
 import re
 import sys
@@ -60,7 +61,9 @@ DEFAULT_PROCESSORS = "apps01ca"
 NTFY_URL = "https://ntfy.sh"
 DEFAULT_NTFY_TOPIC = "apps-ping-usn8"
 
-SUCCESS_STATES = {Data.DONE, Data.AVAILABLE, Data.RETRIEVED}
+# Only results that are actually available count as a success. Done is the
+# short step between processing and the results being available.
+SUCCESS_STATES = {Data.AVAILABLE, Data.RETRIEVED}
 PRE_VERIFY_STATES = {Data.NASCENT, Data.SUBMITTED}
 IN_PROGRESS_STATES = {
     Data.NASCENT,
@@ -70,6 +73,7 @@ IN_PROGRESS_STATES = {
     Data.APPROVED,
     Data.QUEUED,
     Data.PROCESSING,
+    Data.DONE,
 }
 
 # how many errored ping submissions to keep around for inspection
@@ -356,16 +360,28 @@ def run(
     return "" if should_upload else "previous ping still processing"
 
 
-def write_log(
-    path: Path, now: datetime, processor: str, status: str, note: str = ""
-) -> None:
-    """Append a ``<timestamp> <processor> <status> [note]`` line to the log."""
-    note = " ".join(note.split())  # keep it on one line
-    line = f"{now.strftime(LOG_TIME_FORMAT)} {processor} {status}"
-    if note:
-        line += f" {note[:200]}"
-    with path.open("a") as out:
-        out.write(line + "\n")
+CSV_FIELDS = ("checked_at", "processor", "status", "detail")
+
+
+def record_path(data_dir: Path, processor: str, when: datetime) -> Path:
+    """The monthly results file: ``<data_dir>/<processor>/<year>/<mm>.csv``."""
+    return data_dir / processor / f"{when:%Y}" / f"{when:%m}.csv"
+
+
+def write_record(
+    data_dir: Path, now: datetime, processor: str, status: str, detail: str = ""
+) -> Path:
+    """Append a check result to the processor's monthly CSV file."""
+    path = record_path(data_dir, processor, now)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    new = not path.exists()
+    with path.open("a", newline="") as out:
+        writer = csv.writer(out, lineterminator="\n")
+        if new:
+            writer.writerow(CSV_FIELDS)
+        detail = " ".join(detail.split())[:200]  # keep it on one line
+        writer.writerow([now.strftime(LOG_TIME_FORMAT), processor, status, detail])
+    return path
 
 
 def set_output(key: str, value: str) -> None:
@@ -412,10 +428,10 @@ def main(argv: list[str] | None = None) -> int:
         help="Minutes to wait for a new upload to be verified.",
     )
     parser.add_argument(
-        "--log",
+        "--data",
         type=Path,
         default=None,
-        help="Append a '<timestamp> <processor> <status>' line per processor.",
+        help="Append each result to <DATA>/<processor>/<year>/<mm>.csv.",
     )
     args = parser.parse_args(argv)
     if not args.processors:
@@ -458,9 +474,9 @@ def main(argv: list[str] | None = None) -> int:
             except Exception as err:  # noqa: BLE001 - report anything unexpected
                 results[proc] = ("ERROR", unexpected(err))
 
-    if args.log:
+    if args.data:
         for proc, (status, note) in results.items():
-            write_log(args.log, now, proc, status, note.split("\n")[0])
+            write_record(args.data, now, proc, status, note.split("\n")[0])
 
     failed = {proc: res for proc, res in results.items() if res[0] != "OK"}
     if not failed:

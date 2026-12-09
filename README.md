@@ -1,8 +1,8 @@
 # apps-ping
 
-![APPS service uptime](uptime/service.svg)
+![APPS service uptime](https://raw.githubusercontent.com/bckohan/apps-ping/data/uptime/service.svg)
 
-![apps01ca uptime](uptime/apps01ca.svg)
+![apps01ca uptime](https://raw.githubusercontent.com/bckohan/apps-ping/data/uptime/apps01ca.svg)
 
 An hourly end-to-end health check of JPL's
 [Automatic Precise Point Positioning service (APPS)](https://apps.jpl.nasa.gov).
@@ -37,18 +37,44 @@ red.
 The **APPS service** image counts an hour as up if at least one processor
 passed its check. Each processor has its own image too.
 
-The images are rendered from [`ping.log`](ping.log), which gets one line per
-processor per run:
+The images are rendered from the [results data](#results-data).
+
+## Results data
+
+Every check result is recorded on the
+[`data`](https://github.com/bckohan/apps-ping/tree/data) branch, in one CSV
+file per processor per month:
 
 ```
-2026-11-22T05:17:00Z apps01ca OK
-2026-11-22T06:17:00Z apps01ca OK previous ping still processing
-2026-11-22T07:17:00Z apps01ca FAIL Upload of apps-ping-apps01ca-20261122T071700Z failed: ...
+data/<processor>/<year>/<mm>.csv
 ```
+
+For example, `data/apps01ca/2026/12.csv`:
+
+```csv
+checked_at,processor,status,detail
+2026-12-01T00:07:42Z,apps01ca,OK,
+2026-12-01T01:07:39Z,apps01ca,OK,previous ping still processing
+2026-12-01T02:07:51Z,apps01ca,FAIL,Submission apps-ping-apps01ca-20261201T010739Z failed to process: ...
+```
+
+| Column       | Meaning                                                   |
+| ------------ | --------------------------------------------------------- |
+| `checked_at` | when the run started, in UTC                              |
+| `processor`  | the APPS processor label                                  |
+| `status`     | `OK`, `FAIL` (APPS problem) or `ERROR` (the check itself failed) |
+| `detail`     | the first line of the problem, or a note                  |
 
 `OK previous ping still processing` means the check was healthy, but no new
 submission was uploaded because the last one has not finished yet (it has up to
-an hour). `FAIL` and `ERROR` lines have also been sent as notifications.
+an hour). `FAIL` and `ERROR` rows have also been sent as notifications.
+
+The current month's file is updated every hour. Read files straight from
+`https://raw.githubusercontent.com/bckohan/apps-ping/data/data/<processor>/<year>/<mm>.csv`.
+
+Once a month is over, its files are also published as a
+[release](https://github.com/bckohan/apps-ping/releases) tagged
+`data-<year>-<mm>`, with one `<processor>-<year>-<mm>.csv` asset per processor.
 
 ## How a check works
 
@@ -59,7 +85,7 @@ started at 7 minutes past every hour by a Cloudflare Worker (see
 
 1. Finds the newest submission named `apps-ping-<processor>-<time>` and checks
    it:
-   * Processed successfully: fine.
+   * Processed, with results Available or Retrieved: fine.
    * In the Error state, or carrying an error flag: **notify**.
    * Still in progress after more than 60 minutes: **notify** (stuck).
    * Still in progress but newer than that: approve it if it is waiting on
@@ -107,7 +133,7 @@ rejects the request (for example, because the token expired), the Worker sends
 an ntfy notification.
 
 The workflow's own schedule, at 17 past the hour, is kept as a backup. It
-stands down if the last line in `ping.log` is less than 40 minutes old.
+stands down if the last recorded check is less than 40 minutes old.
 
 The Worker needs a `GITHUB_TOKEN` secret: a
 [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new)
@@ -131,8 +157,8 @@ token expires, create a new one and run `wrangler secret put` again.
 ```bash
 just install
 # put your credential in .apps_settings (it is gitignored)
-APPS_SETTINGS_FILE=.apps_settings uv run apps-ping data/usn83250.26o.gz --log ping.log
-uv run apps-ping-uptime ping.log uptime
+APPS_SETTINGS_FILE=.apps_settings uv run apps-ping data/usn83250.26o.gz --data results
+uv run apps-ping-uptime results uptime
 ```
 
 Run `uv run apps-ping --help` for the other options. A local run sends real
@@ -140,10 +166,9 @@ notifications if something fails.
 
 ## Notes
 
-* The workflow commits `ping.log` and `uptime/` back to `main` every hour, so
-  pull before you push.
-* Those hourly commits also stop GitHub from disabling the schedule, which it
-  does to public repositories after 60 days with no activity.
+* The workflow commits only to the `data` branch, never to `main`.
+* The uptime images in this README are served from the `data` branch, so
+  GitHub may show a copy that is a few minutes old.
 * The APPS client library is installed from the wheel in the repository root.
   Its `httpsig` dependency still needs `pkg_resources`, so `setuptools` is
   pinned below 81.
