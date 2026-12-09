@@ -1,14 +1,15 @@
 """
-Render uptime bars from the monthly results CSVs as SVG images for the README.
+Render status-page style uptime bars from the monthly results CSVs as SVG
+images for the README.
 
-Each image has four rows covering rolling windows that end now (UTC):
+Each image shows the current status, then three bars of 90 ticks each, ending
+now (UTC):
 
-* Last Day: 24 cells, one per hour
-* Last Week: 28 cells, one per 6 hours
-* Last Month: 30 cells, one per day
-* Last Year: 26 cells, one per 2 weeks (starting on Mondays)
+* Last 24 hours: one tick per 16 minutes, which is one check per tick
+* Last 90 days: one tick per day
+* Last year: one tick per 4 days (360 days in all)
 
-A cell is
+A tick is
 
 * green if every check in it succeeded
 * yellow if some, but not all, succeeded
@@ -31,28 +32,35 @@ from pathlib import Path
 
 from .ping import DEFAULT_PROCESSORS, LOG_TIME_FORMAT, parse_processors
 
+TICKS = 90
+
 
 @dataclass(frozen=True)
 class Row:
     name: str
     period: timedelta
-    cells: int
-    label_format: str
+    since: str  # caption under the left end of the bar
+    until: str  # caption under the right end of the bar
 
 
 ROWS = (
-    Row("Last Day", timedelta(hours=1), 24, "%Y-%m-%d %H:00"),
-    Row("Last Week", timedelta(hours=6), 28, "%Y-%m-%d %H:00"),
-    Row("Last Month", timedelta(days=1), 30, "%Y-%m-%d"),
-    Row("Last Year", timedelta(weeks=2), 26, "%Y-%m-%d"),
+    Row("Last 24 hours", timedelta(minutes=16), "24 hours ago", "Now"),
+    Row("Last 90 days", timedelta(days=1), "90 days ago", "Today"),
+    Row("Last year", timedelta(days=4), "360 days ago", "Today"),
 )
 
 COLORS = {
-    "green": "#2da44e",
-    "yellow": "#d4a72c",
-    "red": "#cf222e",
-    "none": "#8c959f",
+    "green": "#2fcc66",
+    "yellow": "#f1c40f",
+    "red": "#e74c3c",
+    "none": "#b3bac5",
 }
+
+# the current status shown in the header: (text, color)
+OPERATIONAL = ("Operational", "green")
+DEGRADED = ("Degraded", "yellow")
+OUTAGE = ("Outage", "red")
+NO_DATA = ("No data", "none")
 
 SERVICE = "service"
 
@@ -138,31 +146,31 @@ def period_start(when: datetime, period: timedelta) -> datetime:
     return when - (when - epoch) % period
 
 
-def build_rows(checks: t.Iterable[Check], now: datetime) -> dict[str, list[Cell]]:
-    """Bucket checks into the cells of each row, oldest cell first."""
-    rows: dict[str, list[Cell]] = {}
-    firsts: dict[str, datetime] = {}
+def cell_label(start: datetime, period: timedelta) -> str:
+    end = start + period
+    if period < timedelta(days=1):
+        return f"{start:%Y-%m-%d %H:%M}-{end:%H:%M} UTC"
+    if period == timedelta(days=1):
+        return f"{start:%Y-%m-%d} UTC"
+    return f"{start:%Y-%m-%d} to {end - timedelta(days=1):%Y-%m-%d} UTC"
+
+
+def build_rows(checks: t.Iterable[Check], now: datetime) -> dict[Row, list[Cell]]:
+    """Bucket checks into the ticks of each row, oldest first."""
+    rows: dict[Row, list[Cell]] = {}
+    firsts: dict[Row, datetime] = {}
     for row in ROWS:
-        last = period_start(now, row.period)
-        first = last - row.period * (row.cells - 1)
-        firsts[row.name] = first
-        rows[row.name] = []
-        for i in range(row.cells):
-            start = first + row.period * i
-            label = start.strftime(row.label_format)
-            if row.period < timedelta(days=1):
-                label += (start + row.period).strftime("-%H:00")
-            elif row.period > timedelta(days=1):
-                label += (start + row.period - timedelta(days=1)).strftime(
-                    f" to {row.label_format}"
-                )
-            rows[row.name].append(Cell(f"{label} UTC"))
+        first = period_start(now, row.period) - row.period * (TICKS - 1)
+        firsts[row] = first
+        rows[row] = [
+            Cell(cell_label(first + row.period * i, row.period)) for i in range(TICKS)
+        ]
 
     for check in checks:
         for row in ROWS:
-            idx = (check.time - firsts[row.name]) // row.period
-            if 0 <= idx < row.cells:
-                cell = rows[row.name][idx]
+            idx = (check.time - firsts[row]) // row.period
+            if 0 <= idx < TICKS:
+                cell = rows[row][idx]
                 cell.total += 1
                 cell.up += check.up
     return rows
@@ -171,53 +179,86 @@ def build_rows(checks: t.Iterable[Check], now: datetime) -> dict[str, list[Cell]
 def window_uptime(cells: list[Cell]) -> str:
     up = sum(c.up for c in cells)
     total = sum(c.total for c in cells)
-    return f"{100 * up / total:.1f}%" if total else "no data"
+    return f"{100 * up / total:.2f} % uptime" if total else "No data"
 
 
-def render_svg(title: str, rows: dict[str, list[Cell]]) -> str:
-    label_w, bar_w, pct_w = 80, 480, 70
-    row_h, cell_h, gap = 22, 16, 2
-    top = 26
-    width = label_w + bar_w + pct_w
-    height = top + row_h * len(rows) + 4
-    text = (
-        'fill="#8c959f" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif"'
-    )
+def current_status(checks: list[Check], processors: list[str]) -> tuple[str, str]:
+    """The status in the latest run: how many of the processors were up in it."""
+    runs = [c for c in checks if c.processor in processors]
+    if not runs:
+        return NO_DATA
+    latest = max(c.time for c in runs)
+    ups = [c.up for c in runs if c.time == latest]
+    if all(ups):
+        return OPERATIONAL
+    return DEGRADED if any(ups) else OUTAGE
+
+
+FONT = "-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif"
+MUTED = "#8c959f"
+
+
+def render_svg(title: str, status: tuple[str, str], rows: dict[Row, list[Cell]]) -> str:
+    width, bar_h, gap = 640, 34, 2
+    top, row_h = 44, 78
+    height = top + row_h * len(rows) - 14
+    step = (width + gap) / TICKS
+    status_text, status_color = status
+
+    def text(x: float, y: float, body: str, **attrs: str | int) -> str:
+        attrs = {"fill": MUTED, **attrs}
+        extra = "".join(f' {k.replace("_", "-")}="{v}"' for k, v in attrs.items())
+        return (
+            f'<text x="{x:g}" y="{y:g}" font-family="{FONT}"{extra}>'
+            f"{escape(body)}</text>"
+        )
 
     out = [
         (
             f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" '
             f'height="{height}" viewBox="0 0 {width} {height}" role="img" '
-            f'aria-label="{escape(title)} uptime">'
+            f'aria-label="{escape(title)}: {status_text}">'
         ),
-        (
-            f'<text x="0" y="16" font-size="14" font-weight="600" {text}>'
-            f"{escape(title)}</text>"
+        text(0, 18, title, font_size=16, font_weight=600),
+        f'<circle cx="{width - 6}" cy="13" r="5" fill="{COLORS[status_color]}"/>',
+        text(
+            width - 18,
+            18,
+            status_text,
+            font_size=14,
+            text_anchor="end",
+            fill=COLORS[status_color],
+            font_weight=600,
         ),
     ]
-    for i, (name, cells) in enumerate(rows.items()):
+    for i, (row, cells) in enumerate(rows.items()):
         y = top + i * row_h
-        out.append(
-            f'<text x="0" y="{y + cell_h - 4}" font-size="12" {text}>{name}</text>'
-        )
-        step = bar_w / len(cells)
+        out.append(f'<g aria-label="{escape(row.name)}">')
         for j, cell in enumerate(cells):
             ratio = cell.ratio
             tip = (
-                f"{cell.label}: {100 * ratio:.1f}% ({cell.up}/{cell.total})"
+                f"{cell.label}: {100 * ratio:.1f}% up ({cell.up}/{cell.total})"
                 if ratio is not None
                 else f"{cell.label}: no data"
             )
-            opacity = ' fill-opacity="0.25"' if cell.color == "none" else ""
             out.append(
-                f'<rect x="{label_w + j * step:.2f}" y="{y}" '
-                f'width="{step - gap:.2f}" height="{cell_h}" rx="2" '
-                f'fill="{COLORS[cell.color]}"{opacity}><title>{escape(tip)}</title></rect>'
+                f'<rect x="{j * step:.2f}" y="{y}" width="{step - gap:.2f}" '
+                f'height="{bar_h}" rx="1.5" fill="{COLORS[cell.color]}">'
+                f"<title>{escape(tip)}</title></rect>"
             )
-        out.append(
-            f'<text x="{width}" y="{y + cell_h - 4}" font-size="12" '
-            f'text-anchor="end" {text}>{window_uptime(cells)}</text>'
-        )
+        out.append("</g>")
+        caption_y = y + bar_h + 18
+        out += [
+            text(0, caption_y, row.since, font_size=12),
+            text(
+                width / 2,
+                caption_y,
+                window_uptime(cells),
+                font_size=12,
+                text_anchor="middle",
+            ),
+            text(width, caption_y, row.until, font_size=12, text_anchor="end"),
+        ]
     out.append("</svg>")
     return "\n".join(out) + "\n"
 
@@ -226,17 +267,24 @@ def render(
     data_dir: Path, out_dir: Path, processors: list[str], now: datetime | None = None
 ) -> list[Path]:
     now = now or datetime.now(timezone.utc)
-    oldest = max(row.period * row.cells for row in ROWS)
+    oldest = max(row.period * TICKS for row in ROWS)
     checks = load_checks(data_dir, since=now - oldest)
     out_dir.mkdir(parents=True, exist_ok=True)
     written = []
-    targets = [(SERVICE, "APPS service", service_checks(checks, processors))]
-    targets += [
-        (proc, proc, [c for c in checks if c.processor == proc]) for proc in processors
+    targets = [
+        (
+            SERVICE,
+            "APPS service",
+            current_status(checks, processors),
+            service_checks(checks, processors),
+        )
     ]
-    for stem, title, subset in targets:
+    for proc in processors:
+        subset = [c for c in checks if c.processor == proc]
+        targets.append((proc, proc, current_status(subset, [proc]), subset))
+    for stem, title, status, subset in targets:
         path = out_dir / f"{stem}.svg"
-        path.write_text(render_svg(title, build_rows(subset, now)))
+        path.write_text(render_svg(title, status, build_rows(subset, now)))
         written.append(path)
     return written
 

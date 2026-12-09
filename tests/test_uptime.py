@@ -70,44 +70,53 @@ NOW = datetime(2026, 11, 22, 5, 30, tzinfo=timezone.utc)
 
 def test_build_rows_buckets():
     checks = [
-        Check(NOW - timedelta(minutes=10), "a", True),  # 05:20, current hour
-        Check(NOW - timedelta(hours=1), "a", False),  # 04:30
-        Check(NOW - timedelta(hours=23), "a", True),  # 06:30 yesterday
-        Check(NOW - timedelta(hours=24), "a", True),  # 05:30 yesterday, too old
-        Check(NOW - timedelta(days=6, hours=23), "a", False),  # oldest 6h cell
-        Check(NOW - timedelta(days=29), "a", True),  # oldest day cell
-        Check(NOW - timedelta(days=31), "a", True),  # only in the year row
-        Check(NOW - timedelta(days=363), "a", False),  # oldest 2 week cell
-        Check(NOW - timedelta(days=364), "a", True),  # out of every window
+        Check(NOW - timedelta(minutes=10), "a", True),  # 05:20, the current tick
+        Check(NOW - timedelta(minutes=5), "a", False),  # 05:25, the current tick
+        Check(NOW - timedelta(minutes=11), "a", True),  # 05:19, the tick before
+        Check(NOW - timedelta(hours=23, minutes=50), "a", True),  # oldest 16m tick
+        Check(NOW - timedelta(hours=24), "a", False),  # too old for 24 hours
+        Check(NOW - timedelta(days=89), "a", False),  # oldest day tick
+        Check(NOW - timedelta(days=90), "a", True),  # only in the year row
+        Check(NOW - timedelta(days=359), "a", True),  # oldest 4 day tick
+        Check(NOW - timedelta(days=361), "a", True),  # out of every window
     ]
     rows = uptime.build_rows(checks, NOW)
-    day, week, month = rows["Last Day"], rows["Last Week"], rows["Last Month"]
-    year = rows["Last Year"]
-    assert (len(day), len(week), len(month), len(year)) == (24, 28, 30, 26)
+    day, days90, year = (rows[row] for row in uptime.ROWS)
+    assert len(day) == len(days90) == len(year) == 90
 
-    assert day[-1].label == "2026-11-22 05:00-06:00 UTC"
-    assert (day[-1].up, day[-1].total) == (1, 1)
-    assert day[-2].color == "red"
-    assert day[0].label == "2026-11-21 06:00-07:00 UTC"
+    assert day[-1].label == "2026-11-22 05:20-05:36 UTC"
+    assert (day[-1].up, day[-1].total) == (1, 2)
+    assert day[-1].color == "yellow"
+    assert day[-2].label == "2026-11-22 05:04-05:20 UTC"
+    assert day[-2].color == "green"
+    assert day[0].label == "2026-11-21 05:36-05:52 UTC"
     assert day[0].color == "green"
-    assert sum(c.total for c in day) == 3
+    assert sum(c.total for c in day) == 4
 
-    assert week[-1].label == "2026-11-22 00:00-06:00 UTC"
-    assert (week[-1].up, week[-1].total) == (1, 2)
-    assert week[-1].color == "yellow"
-    assert week[0].label == "2026-11-15 06:00-12:00 UTC"
-    assert week[0].color == "red"
+    assert days90[-1].label == "2026-11-22 UTC"
+    assert days90[0].label == "2026-08-25 UTC"
+    assert days90[0].color == "red"
+    assert sum(c.total for c in days90) == 6
 
-    assert month[-1].label == "2026-11-22 UTC"
-    assert month[0].label == "2026-10-24 UTC"
-    assert month[0].color == "green"
-    assert sum(c.total for c in month) == 6
-
-    assert year[-1].label == "2026-11-09 to 2026-11-22 UTC"
-    assert year[-1].color == "yellow"
-    assert year[0].label == "2025-11-24 to 2025-12-07 UTC"
-    assert year[0].color == "red"
+    assert year[-1].label == "2026-11-19 to 2026-11-22 UTC"
+    assert year[0].label == "2025-11-28 to 2025-12-01 UTC"
+    assert year[0].color == "green"
     assert sum(c.total for c in year) == 8
+
+
+def test_current_status():
+    t1, t2 = at(TODAY, 1), at(TODAY, 2)
+    checks = [
+        Check(t1, "a", False),
+        Check(t1, "b", False),
+        Check(t2, "a", True),
+        Check(t2, "b", False),
+    ]
+    assert uptime.current_status(checks, ["a", "b"]) == uptime.DEGRADED
+    assert uptime.current_status(checks, ["a"]) == uptime.OPERATIONAL
+    assert uptime.current_status(checks, ["b"]) == uptime.OUTAGE
+    assert uptime.current_status(checks, ["c"]) == uptime.NO_DATA
+    assert uptime.current_status(checks[:2], ["a", "b"]) == uptime.OUTAGE
 
 
 def test_render_writes_valid_svgs(tmp_path):
@@ -118,7 +127,11 @@ def test_render_writes_valid_svgs(tmp_path):
     assert [p.name for p in written] == ["service.svg", "apps01ca.svg", "apps02.svg"]
     for path in written:
         root = ElementTree.fromstring(path.read_text())
-        rects = root.findall("{http://www.w3.org/2000/svg}rect")
-        assert len(rects) == 24 + 28 + 30 + 26
+        rects = list(root.iter("{http://www.w3.org/2000/svg}rect"))
+        assert len(rects) == 3 * 90
+    service = written[0].read_text()
+    assert ">Degraded</text>" in service
+    assert service.count("% uptime") == 3
+    assert ">Outage</text>" in written[2].read_text()
     assert uptime.COLORS["green"] in written[0].read_text()
     assert uptime.COLORS["red"] in written[2].read_text()

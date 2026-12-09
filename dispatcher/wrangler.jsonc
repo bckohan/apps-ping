@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  // Starts the apps-ping GitHub workflow every hour, because GitHub's own
-  // schedule is best effort and often skips runs.
+  // Starts the apps-ping GitHub workflow every 16 minutes (90 times a day),
+  // because GitHub's own schedule is best effort and often skips runs.
   "name": "apps-ping-dispatcher",
   "main": "src/index.ts",
   "compatibility_date": "2026-11-01",
@@ -9,7 +9,14 @@
   "workers_dev": false,
   "preview_urls": false,
   "triggers": {
-    "crons": ["7 * * * *"]
+    // Every 16 minutes from 00:07 UTC. The pattern repeats every 4 hours, so
+    // each line covers one hour of that cycle.
+    "crons": [
+      "7,23,39,55 0-23/4 * * *",
+      "11,27,43,59 1-23/4 * * *",
+      "15,31,47 2-23/4 * * *",
+      "3,19,35,51 3-23/4 * * *"
+    ]
   },
   "vars": {
     "GITHUB_REPO": "bckohan/apps-ping",

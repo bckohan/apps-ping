@@ -332,7 +332,7 @@ def main(monkeypatch, tmp_path, apps, *args, notified=None):
     monkeypatch.setattr(ping.time, "sleep", lambda s: None)
     sent = notified if notified is not None else []
     monkeypatch.setattr(
-        ping, "notify", lambda title, msg: sent.append((title, msg)) or True
+        ping, "notify", lambda title, msg, **kw: sent.append((title, msg)) or True
     )
     data = tmp_path / "data"
     code = ping.main([str(FILE), "--data", str(data), *args])
@@ -429,7 +429,7 @@ def test_main_waiting_note(monkeypatch, tmp_path):
 
 def test_main_unexpected_error_marks_all_processors(monkeypatch, tmp_path):
     sent = []
-    monkeypatch.setattr(ping, "notify", lambda t, m: sent.append((t, m)) or True)
+    monkeypatch.setattr(ping, "notify", lambda t, m, **kw: sent.append((t, m)) or True)
 
     def bad(settings_file):
         raise ValueError("bad\ncredential")
@@ -441,3 +441,67 @@ def test_main_unexpected_error_marks_all_processors(monkeypatch, tmp_path):
     assert lines[0].endswith(" a ERROR ValueError: bad")
     assert lines[1].endswith(" b ERROR ValueError: bad")
     assert sent[0][0] == "APPS service DOWN"
+
+
+def seed(tmp_path, *results):
+    """Record (minutes ago, status) results for PROC before a run."""
+    now = datetime.now(timezone.utc)
+    for minutes, status in results:
+        ping.write_record(
+            tmp_path / "data", now - timedelta(minutes=minutes), PROC, status
+        )
+
+
+def failing_apps():
+    apps = FakeAPPS()
+    apps.upload_error = RuntimeError("unreachable")
+    return apps
+
+
+def test_ongoing_failure_is_not_renotified_within_the_hour(monkeypatch, tmp_path):
+    out = tmp_path / "out"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    seed(tmp_path, (48, "OK"), (32, "FAIL"), (16, "FAIL"))
+    sent = []
+    code, log = main(monkeypatch, tmp_path, failing_apps(), notified=sent)
+    assert code == 1
+    assert sent == []
+    assert len(log.splitlines()) == 4  # still recorded
+    assert re.search(r" apps01ca FAIL Upload of .* unreachable\n$", log)
+    assert out.read_text() == "notified=true\n"  # so the workflow stays quiet
+
+
+def test_ongoing_failure_is_renotified_hourly(monkeypatch, tmp_path):
+    seed(tmp_path, (80, "OK"), (64, "FAIL"), (48, "FAIL"), (32, "FAIL"), (16, "FAIL"))
+    sent = []
+    code, _ = main(monkeypatch, tmp_path, failing_apps(), notified=sent)
+    assert code == 1
+    assert sent[0][0] == "APPS service DOWN"
+    assert "(failing since " in sent[0][1]
+
+
+def test_failure_streak_spans_months(tmp_path):
+    dec = datetime(2026, 12, 1, 0, 7, tzinfo=timezone.utc)
+    ping.write_record(tmp_path, dec - timedelta(minutes=32), PROC, "OK")
+    ping.write_record(tmp_path, dec - timedelta(minutes=16), PROC, "FAIL")
+    ping.write_record(tmp_path, dec, PROC, "ERROR")
+    streak = ping.failure_streak(tmp_path, PROC, dec + timedelta(minutes=16))
+    assert streak.failures == 2
+    assert streak.since == dec - timedelta(minutes=16)
+    assert streak.last == dec
+    assert ping.failure_streak(tmp_path, "other", dec).failures == 0
+
+
+def test_recovery_is_notified(monkeypatch, tmp_path):
+    seed(tmp_path, (32, "FAIL"), (16, "FAIL"))
+    sent = []
+    code, _ = main(
+        monkeypatch, tmp_path, FakeAPPS(upload_state=Data.APPROVED), notified=sent
+    )
+    assert code == 0
+    assert sent == [
+        (
+            "APPS ping recovered: apps01ca",
+            "[apps01ca] passed again after 2 failed checks.",
+        )
+    ]

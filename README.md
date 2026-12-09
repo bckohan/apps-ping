@@ -4,28 +4,27 @@
 
 ![apps01ca uptime](https://raw.githubusercontent.com/bckohan/apps-ping/data/uptime/apps01ca.svg)
 
-An hourly end-to-end health check of JPL's
-[Automatic Precise Point Positioning service (APPS)](https://apps.jpl.nasa.gov).
-Each hour, a GitHub Actions workflow submits a day of RINEX data from the USN8
-station to every configured APPS processor, approves it, and on the next run
-checks that it was processed. If anything goes wrong it sends a push
+An end-to-end health check of JPL's
+[Automatic Precise Point Positioning service (APPS)](https://apps.jpl.nasa.gov),
+run every 16 minutes (90 times a day). Each run, a GitHub Actions workflow
+submits a day of RINEX data from the USN8 station to every configured APPS
+processor, approves it, and on the next run checks that it was processed and
+that the position is right. If anything goes wrong it sends a push
 notification through [ntfy](https://ntfy.sh).
 
 ## Reading the uptime bars
 
-Each image has four rows, each covering a rolling window that ends at the
-latest run (newest cell on the right, times in UTC):
+Each image shows the current status (from the latest run) and three bars of
+90 ticks, each ending now (newest tick on the right, times in UTC):
 
-| Row        | Cells | Each cell is |
-| ---------- | ----- | ------------ |
-| Last Day   | 24    | one hour     |
-| Last Week  | 28    | 6 hours      |
-| Last Month | 30    | one day      |
-| Last Year  | 26    | two weeks    |
+| Bar           | Each tick is | Window   |
+| ------------- | ------------ | -------- |
+| Last 24 hours | 16 minutes   | 24 hours |
+| Last 90 days  | one day      | 90 days  |
+| Last year     | 4 days       | 360 days |
 
-The number on the right of each row is the uptime across that whole row.
-Since there's one check an hour, a cell in the Last Day row is either green or
-red.
+The number under each bar is the uptime across that whole bar. Since there's
+one check every 16 minutes, each tick in the 24 hour bar is a single check.
 
 | Color  | Meaning                                         |
 | ------ | ----------------------------------------------- |
@@ -34,7 +33,10 @@ red.
 | Red    | every check failed                              |
 | Gray   | no checks ran                                   |
 
-The **APPS service** image counts an hour as up if at least one processor
+The status is **Operational** if every processor passed in the latest run,
+**Degraded** if only some did, and **Outage** if none did.
+
+The **APPS service** image counts a run as up if at least one processor
 passed its check. Each processor has its own image too.
 
 The images are rendered from the [results data](#results-data).
@@ -54,8 +56,8 @@ For example, `data/apps01ca/2026/12.csv`:
 ```csv
 checked_at,processor,status,detail
 2026-12-01T00:07:42Z,apps01ca,OK,
-2026-12-01T01:07:39Z,apps01ca,OK,previous ping still processing
-2026-12-01T02:07:51Z,apps01ca,FAIL,Submission apps-ping-apps01ca-20261201T010739Z failed to process: ...
+2026-12-01T00:23:39Z,apps01ca,OK,previous ping still processing
+2026-12-01T00:39:51Z,apps01ca,FAIL,Submission apps-ping-apps01ca-20261201T000742Z failed to process: ...
 ```
 
 | Column       | Meaning                                                   |
@@ -69,7 +71,7 @@ checked_at,processor,status,detail
 submission was uploaded because the last one has not finished yet (it has up to
 an hour). `FAIL` and `ERROR` rows have also been sent as notifications.
 
-The current month's file is updated every hour. Read files straight from
+The current month's file is updated every 16 minutes. Read files straight from
 `https://raw.githubusercontent.com/bckohan/apps-ping/data/data/<processor>/<year>/<mm>.csv`.
 
 Once a month is over, its files are also published as a
@@ -79,8 +81,8 @@ Once a month is over, its files are also published as a
 ## How a check works
 
 The workflow ([`.github/workflows/ping.yml`](.github/workflows/ping.yml)) is
-started at 7 minutes past every hour by a Cloudflare Worker (see
-[Hourly trigger](#hourly-trigger)). For each processor, the check
+started every 16 minutes by a Cloudflare Worker (see
+[Trigger](#trigger)). For each processor, the check
 ([`src/apps_ping/ping.py`](src/apps_ping/ping.py)):
 
 1. Finds the newest submission named `apps-ping-<processor>-<time>` and checks
@@ -107,11 +109,13 @@ computed it on 2026-11-24 (`REFERENCE_XYZ` in
 (3D) distance between the two positions.
 
 After a problem it still uploads a fresh submission, so the next run checks the
-new one instead of reporting the same problem again. During an outage this
-sends roughly one notification every 2 hours.
+new one instead of reporting the same problem again.
 
-All problems found in one run go out as a single notification. If every
-processor failed, its title is **APPS service DOWN**. If the workflow fails in
+A processor's failure is notified as soon as it happens, then once an hour
+(counted from the first failure) while it lasts. Runs in between still record
+the failure but stay quiet. When it passes again, an **APPS ping recovered**
+notification is sent. All problems found in one run go out as a single
+notification. If every processor failed, its title is **APPS service DOWN**. If the workflow fails in
 a way the check can't report (for example, installing dependencies fails), a
 final workflow step sends the notification instead.
 
@@ -132,16 +136,17 @@ final workflow step sends the notification instead.
 Set variables under **Settings > Secrets and variables > Actions**, or with
 `gh variable set APPS_PING_PROCESSORS --body "apps01ca,apps02xx"`.
 
-## Hourly trigger
+## Trigger
 
 GitHub's `schedule` trigger is best effort and often skips runs, so a small
-Cloudflare Worker in [`dispatcher/`](dispatcher) starts the workflow at 7
-minutes past every hour through GitHub's `workflow_dispatch` API. If GitHub
+Cloudflare Worker in [`dispatcher/`](dispatcher) starts the workflow every 16
+minutes from 00:07 UTC (00:07, 00:23, 00:39, 00:55, 01:11, ...) through
+GitHub's `workflow_dispatch` API. If GitHub
 rejects the request (for example, because the token expired), the Worker sends
 an ntfy notification.
 
-The workflow's own schedule, at 17 past the hour, is kept as a backup. It
-stands down if the last recorded check is less than 40 minutes old.
+The workflow's own hourly schedule, at 17 past the hour, is kept as a backup.
+It stands down if the last recorded check is less than 20 minutes old.
 
 The Worker needs a `GITHUB_TOKEN` secret: a
 [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new)

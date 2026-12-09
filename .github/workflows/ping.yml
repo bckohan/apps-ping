@@ -13,7 +13,7 @@ name: APPS Ping
 # GitHub release.
 #
 # The primary trigger is the Cloudflare Worker in dispatcher/, which starts
-# this workflow through workflow_dispatch at 7 past every hour. GitHub's own
+# this workflow through workflow_dispatch every 16 minutes. GitHub's own hourly
 # schedule below is only a backup: it skips if a run already pinged recently.
 on:
   # the github scheduler is unreliable
@@ -38,7 +38,7 @@ env:
   PYTHONUNBUFFERED: "1"
 
 jobs:
-  # Scheduled (backup) runs stand down if the last ping was under 40 minutes ago.
+  # Scheduled (backup) runs stand down if the last ping was under 20 minutes ago.
   gate:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -59,7 +59,7 @@ jobs:
             # an unparseable line counts as old, so the ping still runs
             last_s=$(date -u -d "$last" +%s 2>/dev/null) || last_s=0
             age=$(( $(date -u +%s) - last_s ))
-            if [ "$age" -lt 2400 ]; then
+            if [ "$age" -lt 1200 ]; then
               echo "Last ping was $((age / 60)) minutes ago; skipping." >> "$GITHUB_STEP_SUMMARY"
               run=false
             fi
@@ -144,7 +144,7 @@ jobs:
             done
             gh release create "data-$name" "${assets[@]}" --target data \
               --title "Ping results $name" \
-              --notes "Hourly APPS ping results for $name, one CSV per processor."
+              --notes "APPS ping results for $name, one CSV per processor."
           done
 
       # Catches failures the ping script could not report itself (setup

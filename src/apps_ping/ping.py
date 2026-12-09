@@ -1,5 +1,5 @@
 """
-Hourly end-to-end health check of the APPS PPP service.
+End-to-end health check of the APPS PPP service, run every 16 minutes.
 
 Each invocation is short and stateless; all state lives in APPS itself as
 submissions named ``apps-ping-<processor>-<upload time>``.
@@ -158,10 +158,16 @@ def run_url() -> str | None:
     return None
 
 
-def notify(title: str, message: str, topic: str | None = None) -> bool:
+def notify(
+    title: str,
+    message: str,
+    topic: str | None = None,
+    tags: str = "satellite,warning",
+    priority: str = "high",
+) -> bool:
     """Send a push notification via ntfy.sh. Never raises."""
     topic = topic or os.environ.get("NTFY_TOPIC") or DEFAULT_NTFY_TOPIC
-    headers = {"Title": title, "Tags": "satellite,warning", "Priority": "high"}
+    headers = {"Title": title, "Tags": tags, "Priority": priority}
     if url := run_url():
         headers["Click"] = url
     try:
@@ -468,6 +474,56 @@ def write_record(
     return path
 
 
+# While a processor keeps failing, remind this often (from when it started).
+REMIND_EVERY = timedelta(hours=1)
+
+
+@dataclass
+class Streak:
+    """The run of failed checks at the end of a processor's recorded results."""
+
+    failures: int = 0
+    since: datetime | None = None  # the first failed check in the run
+    last: datetime | None = None  # the latest recorded check
+
+
+def failure_streak(data_dir: Path, processor: str, now: datetime) -> Streak:
+    """Read this month's and last month's results for the current failure run."""
+    last_month = now.replace(day=1) - timedelta(days=1)
+    rows: list[tuple[datetime, str]] = []
+    for month in (last_month, now):
+        path = record_path(data_dir, processor, month)
+        if not path.exists():
+            continue
+        with path.open(newline="") as f:
+            for row in csv.DictReader(f):
+                try:
+                    when = datetime.strptime(row["checked_at"], LOG_TIME_FORMAT)
+                except (KeyError, TypeError, ValueError):
+                    continue
+                rows.append((when.replace(tzinfo=timezone.utc), row["status"]))
+    rows.sort()
+    streak = Streak(last=rows[-1][0] if rows else None)
+    for when, status in reversed(rows):
+        if status == "OK":
+            break
+        streak.failures += 1
+        streak.since = when
+    return streak
+
+
+def should_notify(streak: Streak, now: datetime) -> bool:
+    """
+    Notify about a failure when it starts, then once every REMIND_EVERY
+    (counted from when it started) while it lasts.
+    """
+    if not streak.failures or streak.since is None or streak.last is None:
+        return True
+    return (now - streak.since) // REMIND_EVERY > (
+        streak.last - streak.since
+    ) // REMIND_EVERY
+
+
 def set_output(key: str, value: str) -> None:
     if path := os.environ.get("GITHUB_OUTPUT"):
         with open(path, "a") as out:
@@ -558,20 +614,50 @@ def main(argv: list[str] | None = None) -> int:
             except Exception as err:  # noqa: BLE001 - report anything unexpected
                 results[proc] = ("ERROR", unexpected(err))
 
+    # Read the failure history before this run's results are added to it.
+    streaks = {
+        proc: failure_streak(args.data, proc, now) if args.data else Streak()
+        for proc in results
+    }
     if args.data:
         for proc, (status, note) in results.items():
             write_record(args.data, now, proc, status, note.split("\n")[0])
+
+    recovered = [
+        proc
+        for proc, (status, _) in results.items()
+        if status == "OK" and streaks[proc].failures
+    ]
+    if recovered:
+        notify(
+            f"APPS ping recovered: {', '.join(recovered)}",
+            "\n".join(
+                f"[{proc}] passed again after {streaks[proc].failures} failed checks."
+                for proc in recovered
+            ),
+            tags="satellite,white_check_mark",
+            priority="default",
+        )
 
     failed = {proc: res for proc, res in results.items() if res[0] != "OK"}
     if not failed:
         return 0
 
-    if len(failed) == len(results):
-        title = "APPS service DOWN"
+    if any(should_notify(streaks[proc], now) for proc in failed):
+        if len(failed) == len(results):
+            title = "APPS service DOWN"
+        else:
+            title = f"APPS ping failed: {', '.join(failed)}"
+        parts = []
+        for proc, (_, note) in failed.items():
+            if since := streaks[proc].since:
+                note += f"\n(failing since {since.strftime(LOG_TIME_FORMAT)})"
+            parts.append(f"[{proc}] {note}")
+        sent = notify(title, "\n\n".join(parts))
     else:
-        title = f"APPS ping failed: {', '.join(failed)}"
-    message = "\n\n".join(f"[{proc}] {note}" for proc, (_, note) in failed.items())
-    set_output("notified", str(notify(title, message)).lower())
+        log("Failures are ongoing and were notified recently; not notifying.")
+        sent = True  # handled, so the workflow shouldn't send its own alert
+    set_output("notified", str(sent).lower())
     return 1
 
 
