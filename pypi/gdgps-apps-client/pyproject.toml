@@ -1,0 +1,23 @@
+# Reserves the gdgps-apps-client name on PyPI. Importing gdgps_apps_client raises an
+# ImportError that points users to APPS.
+[project]
+name = "gdgps-apps-client"
+version = "0.0.0"
+description = "To use the apps webservice visit https://apps.jpl.nasa.gov and create an account"
+readme = "README.md"
+authors = [
+  {name = "Brian Kohan", email = "bkohan@jpl.nasa.gov"},
+]
+
+[project.urls]
+Homepage = "https://apps.jpl.nasa.gov"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/gdgps_apps_client"]
+
+[tool.hatch.build.targets.sdist]
+include = ["README.md", "pyproject.toml", "src"]

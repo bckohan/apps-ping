@@ -196,6 +196,24 @@ uv run apps-ping-uptime results uptime
 Run `uv run apps-ping --help` for the other options. A local run sends real
 notifications if something fails.
 
+## PyPI name placeholders
+
+`pypi/` holds three empty packages, `gdgps`, `gdgps-apps` and
+`gdgps-apps-client`, published at version 0.0.0 on PyPI and TestPyPI. They
+exist only so nobody else can register those names: the real APPS client is
+distributed from its own index. Each installs only a stub module named after
+the package (`gdgps`, `gdgps_apps`, `gdgps_apps_client`) whose import raises an
+`ImportError` telling the user they installed the wrong library.
+
+`just release` builds them, runs zizmor and pushes a signed `pypi-v0.0.0` tag.
+The release workflow (`.github/workflows/release.yml`) then:
+
+1. checks the tag is signed by the pinned maintainer key and matches every
+   package's version,
+2. publishes to TestPyPI, then waits for approval on the `pypi` environment,
+3. publishes to PyPI with trusted publishing (no API tokens),
+4. creates a GitHub release with the Sigstore-signed distributions.
+
 ## Notes
 
 * The workflow commits only to the `data` branch, never to `main`.

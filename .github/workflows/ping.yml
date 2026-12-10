@@ -21,9 +21,7 @@ on:
   #   - cron: "17 * * * *"
   workflow_dispatch:
 
-# Needed to commit results to the data branch and publish monthly releases.
-permissions:
-  contents: write
+permissions: {}
 
 # Never run two pings at once, but don't cancel one mid-upload either.
 concurrency:
@@ -40,14 +38,18 @@ env:
 jobs:
   # Scheduled (backup) runs stand down if the last ping was under 20 minutes ago.
   gate:
+    name: Check for a recent ping
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read # to read the last results on the data branch
     outputs:
       run: ${{ steps.check.outputs.run }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: data
+          persist-credentials: false
 
       - name: Check for a recent ping
         id: check
@@ -67,21 +69,34 @@ jobs:
           echo "run=$run" >> "$GITHUB_OUTPUT"
 
   ping:
+    name: Ping APPS
     needs: gate
     if: needs.gate.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # holds the APPS_SETTINGS secret, so no other workflow can read it
+    environment:
+      name: apps-ping
+      deployment: false # don't record a deployment every 16 minutes
+    permissions:
+      contents: write # to commit results to the data branch and publish monthly releases
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # The results live on the data branch, checked out next to the code.
-      - uses: actions/checkout@v4
+      # This checkout keeps its credentials to push the results; the job
+      # uploads no artifacts, so they can't leak that way.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: data
-          path: store
+          path: store # zizmor: ignore[artipacked]
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
 
       - name: Install dependencies
         run: uv sync --no-dev --locked
@@ -156,6 +171,6 @@ jobs:
             -H "Title: APPS ping workflow failed" \
             -H "Tags: satellite,warning" \
             -H "Priority: high" \
-            -H "Click: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            -H "Click: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             -d "The apps-ping GitHub workflow failed before it could report a result." \
             "https://ntfy.sh/$NTFY_TOPIC"

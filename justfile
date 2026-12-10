@@ -86,7 +86,21 @@ fix *ENV:
 
 # run zizmor security analysis of the GitHub workflows
 zizmor:
-    uvx zizmor --persona auditor .github/workflows/
+    uvx zizmor@1.33.1 --persona auditor .github/workflows/
+
+# build the PyPI name placeholder packages into dist/
+build-placeholders:
+    uv build pypi/gdgps --out-dir dist/gdgps
+    uv build pypi/gdgps-apps --out-dir dist/gdgps-apps
+    uv build pypi/gdgps-apps-client --out-dir dist/gdgps-apps-client
+
+# publish the PyPI name placeholders: push a signed pypi-v<VERSION> tag
+release VERSION="0.0.0": zizmor build-placeholders
+    @grep -qx 'version = "{{ VERSION }}"' pypi/gdgps/pyproject.toml
+    @grep -qx 'version = "{{ VERSION }}"' pypi/gdgps-apps/pyproject.toml
+    @grep -qx 'version = "{{ VERSION }}"' pypi/gdgps-apps-client/pyproject.toml
+    git tag -s pypi-v{{ VERSION }} -m "PyPI placeholders {{ VERSION }}"
+    git push https://github.com/bckohan/apps-ping.git pypi-v{{ VERSION }}
 
 # run all static checks
 check *ENV:

@@ -46,9 +46,12 @@ src/apps_ping/ping.py    # the check: verify the last submission, upload a new o
 src/apps_ping/uptime.py  # renders the uptime SVGs from the results CSVs
 tests/                   # pytest test suite
 data/                    # the RINEX file that is submitted
+pypi/                    # empty packages that reserve the gdgps* names on PyPI
 dispatcher/              # Cloudflare Worker that triggers the workflow every 16 minutes
 .github/workflows/       # the ping workflow
 ```
+
+Run `just zizmor` after changing a workflow; CI fails on any finding.
 
 Results are committed to the separate `data` branch, never to `main`.
 `.apps_settings` holds the APPS credential: it is gitignored and must never be
