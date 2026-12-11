@@ -1,9 +1,9 @@
 name: Publish PyPI Placeholders
 
-# Publishes the name-reserving packages in pypi/ (gdgps, gdgps-apps and
-# gdgps-apps-client) to TestPyPI, then PyPI, then a GitHub release. Runs only
+# Publishes the package in pypi/gdgps-apps-client, which only reserves that
+# name, to TestPyPI, then PyPI, then a GitHub release. Runs only
 # for a pypi-v* tag signed with the maintainer's key (see `just release`), and
-# the PyPI jobs, and so the GitHub release after them, wait for approval on
+# the PyPI job, and so the GitHub release after it, wait for approval on
 # the `pypi` environment.
 
 permissions: {}
@@ -22,10 +22,11 @@ env:
   # The only key allowed to sign release tags (Brian Kohan, GitHub Signing 2).
   RELEASE_KEY: 6E5C0CDCA54E26D77EA9953F5C6CE8BA38C43FC1
   RELEASE_KEY_URL: https://github.com/bckohan.gpg
+  PROJECT: pypi/gdgps-apps-client
 
 jobs:
   build:
-    name: Build Packages
+    name: Build Package
     runs-on: ubuntu-latest
     permissions:
       contents: read # to check out the tag
@@ -57,21 +58,15 @@ jobs:
             exit 1
           }
 
-          # every package must carry the tag's version
+          # the package must carry the tag's version
           VERSION=${TAG_NAME#pypi-v}
-          for project in pypi/*/pyproject.toml; do
-            found=$(grep -m1 '^version = ' "$project" | cut -d'"' -f2)
-            if [ "$found" != "$VERSION" ]; then
-              echo "::error::$project is version $found, the tag is $VERSION"
-              exit 1
-            fi
-          done
-      - name: Build the wheels and source tarballs
-        run: |
-          for package in pypi/*/; do
-            name=$(basename "$package")
-            uv build "$package" --out-dir "dist/$name"
-          done
+          found=$(grep -m1 '^version = ' "$PROJECT/pyproject.toml" | cut -d'"' -f2)
+          if [ "$found" != "$VERSION" ]; then
+            echo "::error::$PROJECT is version $found, the tag is $VERSION"
+            exit 1
+          fi
+      - name: Build the wheel and source tarball
+        run: uv build "$PROJECT" --out-dir dist/
       - name: Store the distribution packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -79,15 +74,12 @@ jobs:
           path: dist/
 
   publish-to-testpypi:
-    name: Publish ${{ matrix.package }} to TestPyPI
+    name: Publish to TestPyPI
     needs: build
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        package: [gdgps, gdgps-apps, gdgps-apps-client]
     environment:
       name: testpypi
-      url: https://test.pypi.org/project/${{ matrix.package }}
+      url: https://test.pypi.org/project/gdgps-apps-client
     permissions:
       id-token: write # IMPORTANT: mandatory for trusted publishing
     steps:
@@ -100,19 +92,15 @@ jobs:
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           repository-url: https://test.pypi.org/legacy/
-          packages-dir: dist/${{ matrix.package }}/
           skip-existing: true
 
   publish-to-pypi:
-    name: Publish ${{ matrix.package }} to PyPI
+    name: Publish to PyPI
     needs: publish-to-testpypi
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        package: [gdgps, gdgps-apps, gdgps-apps-client]
     environment:
       name: pypi
-      url: https://pypi.org/p/${{ matrix.package }}
+      url: https://pypi.org/p/gdgps-apps-client
     permissions:
       id-token: write # IMPORTANT: mandatory for trusted publishing
     steps:
@@ -123,12 +111,10 @@ jobs:
           path: dist/
       - name: Publish distribution to PyPI
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
-        with:
-          packages-dir: dist/${{ matrix.package }}/
 
   github-release:
     name: Publish GitHub Release
-    # runs only once the approved PyPI jobs have succeeded
+    # runs only once the approved PyPI job has succeeded
     needs: publish-to-pypi
     runs-on: ubuntu-latest
     permissions:
@@ -144,8 +130,8 @@ jobs:
         uses: sigstore/gh-action-sigstore-python@790bc6befb9d733738f18d8f895854b453640ec9 # v3.5.0
         with:
           inputs: >-
-            ./dist/*/*.tar.gz
-            ./dist/*/*.whl
+            ./dist/*.tar.gz
+            ./dist/*.whl
       - name: Create GitHub Release
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -153,7 +139,7 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
         # dist/ holds the packages and the sigstore signatures and certificates
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/*/* \
+          gh release create "$GITHUB_REF_NAME" dist/* \
             --repo "$GITHUB_REPOSITORY" \
-            --title "PyPI placeholders ${GITHUB_REF_NAME#pypi-v}" \
-            --notes "Empty packages that reserve the gdgps, gdgps-apps and gdgps-apps-client names on PyPI. To use the apps webservice visit https://apps.jpl.nasa.gov and create an account."
+            --title "gdgps-apps-client placeholder ${GITHUB_REF_NAME#pypi-v}" \
+            --notes "A placeholder that reserves the gdgps-apps-client name on PyPI. To use the apps webservice visit https://apps.jpl.nasa.gov and create an account."

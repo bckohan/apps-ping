@@ -88,18 +88,14 @@ fix *ENV:
 zizmor:
     uvx zizmor@1.33.1 --persona auditor .github/workflows/
 
-# build the PyPI name placeholder packages into dist/
-build-placeholders:
-    uv build pypi/gdgps --out-dir dist/gdgps
-    uv build pypi/gdgps-apps --out-dir dist/gdgps-apps
-    uv build pypi/gdgps-apps-client --out-dir dist/gdgps-apps-client
+# build the gdgps-apps-client PyPI placeholder into dist/
+build-placeholder:
+    uv build pypi/gdgps-apps-client --out-dir dist/
 
-# publish the PyPI name placeholders: push a signed pypi-v<VERSION> tag
-release VERSION="0.0.0": zizmor build-placeholders
-    @grep -qx 'version = "{{ VERSION }}"' pypi/gdgps/pyproject.toml
-    @grep -qx 'version = "{{ VERSION }}"' pypi/gdgps-apps/pyproject.toml
+# publish the gdgps-apps-client PyPI placeholder: push a signed pypi-v<VERSION> tag
+release VERSION="0.0.0": zizmor build-placeholder
     @grep -qx 'version = "{{ VERSION }}"' pypi/gdgps-apps-client/pyproject.toml
-    git tag -s pypi-v{{ VERSION }} -m "PyPI placeholders {{ VERSION }}"
+    git tag -s pypi-v{{ VERSION }} -m "gdgps-apps-client placeholder {{ VERSION }}"
     git push https://github.com/bckohan/apps-ping.git pypi-v{{ VERSION }}
 
 # run all static checks
