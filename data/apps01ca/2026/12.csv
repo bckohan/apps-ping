@@ -1144,3 +1144,4 @@ checked_at,processor,status,load,compute_load,storage_load,detail
 2026-12-20T03:04:01Z,apps01ca,OK,0.1670,0.1667,0.1673,
 2026-12-20T03:19:40Z,apps01ca,OK,0.2087,0.2500,0.1674,
 2026-12-20T03:35:43Z,apps01ca,OK,0.2087,0.2500,0.1674,
+2026-12-20T03:51:36Z,apps01ca,ERROR,,,,"ConnectTimeout: HTTPSConnectionPool(host='apps.jpl.nasa.gov', port=443): Max retries exceeded with url: /api/user/load/ (Caused by ConnectTimeoutError(<HTTPSConnection(host='apps.jpl.nasa.gov', port=4"
