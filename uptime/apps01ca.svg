@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="640" height="384" viewBox="0 0 640 384" role="img" aria-label="apps01ca: Operational · load 17%">
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="384" viewBox="0 0 640 384" role="img" aria-label="apps01ca: Operational · load 10%">
 <text x="0" y="18" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif" fill="#8c959f" font-size="16" font-weight="600">apps01ca</text>
 <circle cx="634" cy="13" r="5" fill="#2fcc66"/>
 <text x="622" y="18" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif" fill="#2fcc66" font-size="14" text-anchor="end" font-weight="600">Operational</text>
-<text x="517.4" y="18" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif" fill="#8c959f" font-size="13" text-anchor="end">load 17%</text>
+<text x="517.4" y="18" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif" fill="#8c959f" font-size="13" text-anchor="end">load 10%</text>
 <g aria-label="Last 24 hours">
 <rect x="0.00" y="44" width="5.13" height="34" rx="1.5" fill="#2fcc66"><title>2026-12-20 00:16-00:32 UTC: 100.0% up (1/1), load 15%</title></rect>
 <rect x="0.00" y="100.78" width="5.13" height="3.22" fill="#5b8def" fill-opacity="0.3"/>
@@ -261,13 +261,13 @@
 <rect x="627.73" y="44" width="5.13" height="34" rx="1.5" fill="#2fcc66"><title>2026-12-20 23:44-00:00 UTC: 100.0% up (1/1), load 15%</title></rect>
 <rect x="627.73" y="100.78" width="5.13" height="3.22" fill="#5b8def" fill-opacity="0.3"/>
 <rect x="627.73" y="100.78" width="5.13" height="3.22" fill="#5b8def" fill-opacity="1.0"/>
-<rect x="634.87" y="44" width="5.13" height="34" rx="1.5" fill="#2fcc66"><title>2026-12-21 00:00-00:16 UTC: 100.0% up (1/1), load 17%</title></rect>
+<rect x="634.87" y="44" width="5.13" height="34" rx="1.5" fill="#2fcc66"><title>2026-12-21 00:00-00:16 UTC: 100.0% up (2/2), load 14%</title></rect>
 <rect x="634.87" y="100.32" width="5.13" height="3.68" fill="#5b8def" fill-opacity="0.3"/>
-<rect x="634.87" y="100.32" width="5.13" height="3.68" fill="#5b8def" fill-opacity="1.0"/>
+<rect x="634.87" y="101.01" width="5.13" height="2.99" fill="#5b8def" fill-opacity="1.0"/>
 <line x1="0" y1="104.5" x2="640" y2="104.5" stroke="#8c959f" stroke-opacity="0.4"/>
 </g>
 <text x="0" y="122" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif" fill="#8c959f" font-size="12">24 hours ago</text>
-<text x="320" y="122" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif" fill="#8c959f" font-size="12" text-anchor="middle">97.75 % uptime · 15 % mean load</text>
+<text x="320" y="122" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif" fill="#8c959f" font-size="12" text-anchor="middle">97.78 % uptime · 15 % mean load</text>
 <text x="640" y="122" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif" fill="#8c959f" font-size="12" text-anchor="end">Now</text>
 <g aria-label="Last 90 days">
 <rect x="0.00" y="152" width="5.13" height="34" rx="1.5" fill="#b3bac5"><title>2026-09-23 UTC: no data</title></rect>
@@ -383,9 +383,9 @@
 <rect x="627.73" y="152" width="5.13" height="34" rx="1.5" fill="#f1c40f"><title>2026-12-20 UTC: 97.8% up (87/89), load 15%</title></rect>
 <rect x="627.73" y="205.58" width="5.13" height="6.42" fill="#5b8def" fill-opacity="0.3"/>
 <rect x="627.73" y="208.69" width="5.13" height="3.31" fill="#5b8def" fill-opacity="1.0"/>
-<rect x="634.87" y="152" width="5.13" height="34" rx="1.5" fill="#2fcc66"><title>2026-12-21 UTC: 100.0% up (1/1), load 17%</title></rect>
+<rect x="634.87" y="152" width="5.13" height="34" rx="1.5" fill="#2fcc66"><title>2026-12-21 UTC: 100.0% up (2/2), load 14%</title></rect>
 <rect x="634.87" y="208.32" width="5.13" height="3.68" fill="#5b8def" fill-opacity="0.3"/>
-<rect x="634.87" y="208.32" width="5.13" height="3.68" fill="#5b8def" fill-opacity="1.0"/>
+<rect x="634.87" y="209.01" width="5.13" height="2.99" fill="#5b8def" fill-opacity="1.0"/>
 <line x1="0" y1="212.5" x2="640" y2="212.5" stroke="#8c959f" stroke-opacity="0.4"/>
 </g>
 <text x="0" y="230" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif" fill="#8c959f" font-size="12">90 days ago</text>
@@ -487,9 +487,9 @@
 <rect x="627.73" y="260" width="5.13" height="34" rx="1.5" fill="#f1c40f"><title>2026-12-17 to 2026-12-20 UTC: 99.2% up (356/359), load 15%</title></rect>
 <rect x="627.73" y="311.29" width="5.13" height="8.71" fill="#5b8def" fill-opacity="0.3"/>
 <rect x="627.73" y="316.75" width="5.13" height="3.25" fill="#5b8def" fill-opacity="1.0"/>
-<rect x="634.87" y="260" width="5.13" height="34" rx="1.5" fill="#2fcc66"><title>2026-12-21 to 2026-12-24 UTC: 100.0% up (1/1), load 17%</title></rect>
+<rect x="634.87" y="260" width="5.13" height="34" rx="1.5" fill="#2fcc66"><title>2026-12-21 to 2026-12-24 UTC: 100.0% up (2/2), load 14%</title></rect>
 <rect x="634.87" y="316.32" width="5.13" height="3.68" fill="#5b8def" fill-opacity="0.3"/>
-<rect x="634.87" y="316.32" width="5.13" height="3.68" fill="#5b8def" fill-opacity="1.0"/>
+<rect x="634.87" y="317.01" width="5.13" height="2.99" fill="#5b8def" fill-opacity="1.0"/>
 <line x1="0" y1="320.5" x2="640" y2="320.5" stroke="#8c959f" stroke-opacity="0.4"/>
 </g>
 <text x="0" y="338" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif" fill="#8c959f" font-size="12">360 days ago</text>
