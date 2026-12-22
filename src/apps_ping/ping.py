@@ -459,6 +459,8 @@ CSV_FIELDS: tuple[str, ...] = (
     "compute_load",
     "storage_load",
     "detail",
+    "cf_probe",
+    "cf_ms",
 )
 
 # The node's api/usr/load/ fields, as fractions from 0 to 1, by column. "load"
@@ -482,6 +484,51 @@ def node_load(apps: APPS, processor: str) -> dict[str, float]:
     except Exception as err:  # noqa: BLE001 - the load is extra information
         log(f"Could not read the load of {processor}: {err}")
         return {}
+
+
+# Errors that mean the runner never got a connection to APPS. When the
+# dispatcher reached APPS from Cloudflare at the same time, the likely cause is
+# the network between GitHub and JPL, not APPS.
+CONNECTION_ERRORS = frozenset({"ConnectTimeout", "ConnectionError"})
+
+PROBE_RE = re.compile(r"ok|timeout|error|http_\d{3}", re.ASCII)
+PROBE_MS_RE = re.compile(r"\d{1,6}", re.ASCII)
+
+
+@dataclass(frozen=True)
+class Probe:
+    """
+    The dispatcher's own check that APPS answers, made from Cloudflare just
+    before it starts this run: ``ok`` if APPS answered (below HTTP 500),
+    ``http_<code>`` for a server error, ``timeout`` or ``error``, and how long
+    it took in milliseconds. Empty when the run wasn't started by the
+    dispatcher.
+    """
+
+    result: str = ""
+    ms: str = ""
+
+    @classmethod
+    def parse(cls, result: str | None, ms: str | None) -> Probe:
+        """Keep only well formed values: these come from workflow inputs."""
+        result, ms = (result or "").strip(), (ms or "").strip()
+        return cls(
+            result if PROBE_RE.fullmatch(result) else "",
+            ms if PROBE_MS_RE.fullmatch(ms) else "",
+        )
+
+
+def is_connection_failure(status: str, detail: str) -> bool:
+    """Whether a recorded check failed because APPS couldn't be connected to."""
+    return status == "ERROR" and detail.split(":", 1)[0].strip() in CONNECTION_ERRORS
+
+
+def is_github_network(status: str, detail: str, probe: str) -> bool:
+    """
+    A connection failure while Cloudflare reached APPS: most likely the
+    network between GitHub's runners and JPL rather than APPS itself.
+    """
+    return probe == "ok" and is_connection_failure(status, detail)
 
 
 def record_path(data_dir: Path, processor: str, when: datetime) -> Path:
@@ -511,6 +558,7 @@ def write_record(
     status: str,
     detail: str = "",
     load: t.Mapping[str, float] | None = None,
+    probe: Probe | None = None,
 ) -> Path:
     """Append a check result to the processor's monthly CSV file."""
     path = record_path(data_dir, processor, now)
@@ -519,6 +567,7 @@ def write_record(
         upgrade_columns(path)
     new = not path.exists()
     load = load or {}
+    probe = probe or Probe()
     with path.open("a", newline="") as out:
         writer = csv.writer(out, lineterminator="\n")
         if new:
@@ -530,6 +579,8 @@ def write_record(
                 status,
                 *(f"{load[col]:.4f}" if col in load else "" for col in LOAD_FIELDS),
                 " ".join(detail.split())[:200],  # keep it on one line
+                probe.result,
+                probe.ms,
             ]
         )
     return path
@@ -640,7 +691,20 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Append each result to <DATA>/<processor>/<year>/<mm>.csv.",
     )
+    parser.add_argument(
+        "--cf-probe",
+        default=os.environ.get("CF_PROBE"),
+        help="Result of the dispatcher's check of APPS from Cloudflare (env: CF_PROBE).",
+    )
+    parser.add_argument(
+        "--cf-ms",
+        default=os.environ.get("CF_MS"),
+        help="How long the dispatcher's check took, in milliseconds (env: CF_MS).",
+    )
     args = parser.parse_args(argv)
+    probe = Probe.parse(args.cf_probe, args.cf_ms)
+    if probe.result:
+        log(f"Cloudflare's check of APPS: {probe.result} in {probe.ms or '?'} ms")
     if not args.processors:
         parser.error("no processors configured")
     now = datetime.now(UTC)
@@ -692,7 +756,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.data:
         for proc, (status, note) in results.items():
             write_record(
-                args.data, now, proc, status, note.split("\n")[0], loads.get(proc)
+                args.data,
+                now,
+                proc,
+                status,
+                note.split("\n")[0],
+                loads.get(proc),
+                probe,
             )
 
     # only failures that were notified (two or more in a row) get a recovery
@@ -723,7 +793,14 @@ def main(argv: list[str] | None = None) -> int:
         else:
             title = f"APPS ping failed: {', '.join(failed)}"
         parts = []
-        for proc, (_, note) in failed.items():
+        for proc, (status, note) in failed.items():
+            if probe.result and is_connection_failure(status, note):
+                note += (
+                    "\n(Cloudflare reached APPS at the same time: likely GitHub's "
+                    "network, not APPS)"
+                    if probe.result == "ok"
+                    else f"\n(also unreachable from Cloudflare: {probe.result})"
+                )
             if since := streaks[proc].since:
                 note += f"\n(failing since {since.strftime(LOG_TIME_FORMAT)})"
             parts.append(f"[{proc}] {note}")

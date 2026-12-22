@@ -41,6 +41,12 @@ a single check. A legend along the bottom of each image explains the colors.
 
 In the 24 hour bar each tick is a single check, so a failed check is red.
 
+A **dark dot** on a tick marks a check that couldn't connect to APPS while the
+dispatcher reached APPS from Cloudflare at the same time (see
+[Cloudflare's check](#cloudflares-check)). That points to the network between
+GitHub and JPL rather than APPS. For now these checks still count as failures;
+the dot only shows them, and the tick's tooltip says how many there were.
+
 The status is **Operational** if every processor passed in the latest run,
 **Degraded** if only some did, and **Outage** if none did. Next to it is the
 load from the latest run.
@@ -63,10 +69,10 @@ data/<processor>/<year>/<mm>.csv
 For example, `data/apps01ca/2026/12.csv`:
 
 ```csv
-checked_at,processor,status,load,compute_load,storage_load,detail
-2026-12-01T00:07:42Z,apps01ca,OK,0.1248,0.0833,0.1663,
-2026-12-01T00:23:39Z,apps01ca,OK,0.1873,0.2083,0.1662,previous ping still processing
-2026-12-01T00:39:51Z,apps01ca,FAIL,0.1250,0.0833,0.1666,Submission apps-ping-apps01ca-20261201T000742Z failed to process: ...
+checked_at,processor,status,load,compute_load,storage_load,detail,cf_probe,cf_ms
+2026-12-01T00:07:42Z,apps01ca,OK,0.1248,0.0833,0.1663,,ok,84
+2026-12-01T00:23:39Z,apps01ca,OK,0.1873,0.2083,0.1662,previous ping still processing,ok,91
+2026-12-01T00:39:51Z,apps01ca,FAIL,0.1250,0.0833,0.1666,Submission apps-ping-apps01ca-20261201T000742Z failed to process: ...,ok,88
 ```
 
 | Column       | Meaning                                                   |
@@ -78,11 +84,17 @@ checked_at,processor,status,load,compute_load,storage_load,detail
 | `compute_load` | the processor's compute load                              |
 | `storage_load` | the processor's storage load                              |
 | `detail`     | the first line of the problem, or a note                  |
+| `cf_probe`   | the dispatcher's check of APPS from Cloudflare just before the run: `ok`, `http_<code>` (a server error), `timeout` or `error` |
+| `cf_ms`      | how long the dispatcher's check took, in milliseconds     |
 
 The three load columns are fractions from 0 to 1, read from the processor's
 `api/usr/load/` endpoint just before its check. They are empty if the load
 couldn't be read, which doesn't fail the check. Files from before 2026-12-09
 have empty load columns.
+
+The two `cf_` columns are empty for runs the dispatcher didn't start (the
+backup schedule, manual runs) and for checks before 2026-12-21. Every
+processor's row in a run gets the same values.
 
 `OK previous ping still processing` means the check was healthy, but no new
 submission was uploaded because the last one has not finished yet (it has up to
@@ -166,6 +178,21 @@ an ntfy notification.
 
 The workflow's own hourly schedule, at 17 past the hour, is kept as a backup.
 It stands down if the last recorded check is less than 20 minutes old.
+
+### Cloudflare's check
+
+Just before starting each run, the Worker sends a `HEAD` request to
+`https://apps.jpl.nasa.gov/` (10 second timeout, no credentials) and passes the
+result to the workflow as the `cf_probe` and `cf_ms` inputs, which go into the
+[results data](#results-data). Any answer below HTTP 500 counts as `ok`.
+
+When a check fails because the runner couldn't connect to APPS
+(`ConnectTimeout` or `ConnectionError`), the alert says whether Cloudflare
+reached APPS at the same time. If it did, the problem is most likely the
+network between GitHub and JPL; if not, APPS or JPL's network was unreachable.
+Such checks still count as failures for alerts and uptime. Setting
+`EXCUSE_GITHUB_NETWORK` in `src/apps_ping/uptime.py` leaves them out of the
+uptime bars instead.
 
 The Worker needs a `GITHUB_TOKEN` secret: a
 [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new)

@@ -20,6 +20,20 @@ on:
   # schedule:
   #   - cron: "17 * * * *"
   workflow_dispatch:
+    # The dispatcher checks that APPS answers from Cloudflare just before it
+    # starts a run and passes the result on, so a failure here can be told
+    # apart from a problem with GitHub's network.
+    inputs:
+      cf_probe:
+        description: "The dispatcher's check of APPS: ok, timeout, error or http_<code>"
+        required: false
+        default: ""
+        type: string
+      cf_ms:
+        description: "How long the dispatcher's check took, in milliseconds"
+        required: false
+        default: ""
+        type: string
 
 permissions: {}
 
@@ -112,6 +126,9 @@ jobs:
         id: ping
         env:
           APPS_SETTINGS_FILE: ${{ runner.temp }}/apps_settings
+          # validated by apps-ping, which ignores anything unexpected
+          CF_PROBE: ${{ inputs.cf_probe }}
+          CF_MS: ${{ inputs.cf_ms }}
         run: uv run --no-sync apps-ping data/usn83250.26d.xz --data store/data
 
       # These run whether the ping passed or failed, as long as it wrote results.

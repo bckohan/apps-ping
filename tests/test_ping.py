@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
+import requests
 from gdgps_apps.defines import Data, DataFlag
 from gdgps_apps.exceptions import DataNotFound
 
@@ -304,11 +305,11 @@ def test_write_record_layout(tmp_path):
     path = ping.write_record(tmp_path, dec, PROC, "OK")
     assert path == tmp_path / PROC / "2026" / "12.csv"
     assert (tmp_path / PROC / "2026" / "11.csv").read_text() == (
-        "checked_at,processor,status,load,compute_load,storage_load,detail\n"
-        "2026-11-30T23:07:01Z,apps01ca,OK,,,,\n"
-        '2026-11-30T23:07:01Z,apps01ca,FAIL,,,,"bad, ""quoted"" note"\n'
+        "checked_at,processor,status,load,compute_load,storage_load,detail,cf_probe,cf_ms\n"
+        "2026-11-30T23:07:01Z,apps01ca,OK,,,,,,\n"
+        '2026-11-30T23:07:01Z,apps01ca,FAIL,,,,"bad, ""quoted"" note",,\n'
     )
-    assert path.read_text().splitlines()[1] == "2026-12-01T00:07:02Z,apps01ca,OK,,,,"
+    assert path.read_text().splitlines()[1] == "2026-12-01T00:07:02Z,apps01ca,OK,,,,,,"
 
 
 def test_write_record_load_and_column_upgrade(tmp_path):
@@ -321,9 +322,9 @@ def test_write_record_load_and_column_upgrade(tmp_path):
     load = {"load": 0.12481394, "compute_load": 0.08333333, "storage_load": 0.1662945}
     ping.write_record(tmp_path, when, PROC, "OK", "note", load)
     assert path.read_text() == (
-        "checked_at,processor,status,load,compute_load,storage_load,detail\n"
-        "2026-12-01T00:07:42Z,apps01ca,OK,,,,\n"
-        "2026-12-01T00:23:39Z,apps01ca,OK,0.1248,0.0833,0.1663,note\n"
+        "checked_at,processor,status,load,compute_load,storage_load,detail,cf_probe,cf_ms\n"
+        "2026-12-01T00:07:42Z,apps01ca,OK,,,,,,\n"
+        "2026-12-01T00:23:39Z,apps01ca,OK,0.1248,0.0833,0.1663,note,,\n"
     )
 
 
@@ -592,3 +593,73 @@ def test_recovery_is_notified(monkeypatch, tmp_path):
             "[apps01ca] passed again after 2 failed checks.",
         )
     ]
+
+
+@pytest.mark.parametrize(
+    "result, ms, expected",
+    [
+        ("ok", "123", ("ok", "123")),
+        (" timeout ", "10000", ("timeout", "10000")),
+        ("http_503", "", ("http_503", "")),
+        ("", None, ("", "")),
+        (None, None, ("", "")),
+        ("ok; rm -rf", "12a", ("", "")),
+        ("OK", "1234567", ("", "")),
+    ],
+)
+def test_probe_parse(result, ms, expected):
+    probe = ping.Probe.parse(result, ms)
+    assert (probe.result, probe.ms) == expected
+
+
+def test_github_network_classification():
+    timeout = "ConnectTimeout: HTTPSConnectionPool(host='apps.jpl.nasa.gov')"
+    assert ping.is_connection_failure("ERROR", timeout)
+    assert ping.is_connection_failure("ERROR", "ConnectionError: refused")
+    assert not ping.is_connection_failure("ERROR", "ValueError: bad")
+    assert not ping.is_connection_failure("FAIL", timeout)
+    assert ping.is_github_network("ERROR", timeout, "ok")
+    assert not ping.is_github_network("ERROR", timeout, "timeout")
+    assert not ping.is_github_network("ERROR", timeout, "")
+    assert not ping.is_github_network("OK", "", "ok")
+
+
+def test_main_records_cloudflare_probe(monkeypatch, tmp_path):
+    monkeypatch.setenv("CF_PROBE", "ok")
+    monkeypatch.setenv("CF_MS", "87")
+    code, _ = main(monkeypatch, tmp_path, FakeAPPS(upload_state=Data.APPROVED))
+    assert code == 0
+    (path,) = (tmp_path / "data").glob("*/*/*.csv")
+    with path.open(newline="") as f:
+        (row,) = csv.DictReader(f)
+    assert (row["cf_probe"], row["cf_ms"]) == ("ok", "87")
+
+
+@pytest.mark.parametrize(
+    "probe, note",
+    [
+        ("ok", "Cloudflare reached APPS at the same time"),
+        ("timeout", "also unreachable from Cloudflare: timeout"),
+    ],
+)
+def test_connection_failure_alert_notes_cloudflare(monkeypatch, tmp_path, probe, note):
+    sent = []
+    monkeypatch.setattr(ping, "notify", lambda t, m, **kw: sent.append((t, m)) or True)
+
+    def unreachable(settings_file):
+        raise requests.ConnectTimeout("connect timed out")
+
+    monkeypatch.setattr(ping, "APPS", unreachable)
+    seed(tmp_path, (16, "ERROR"))
+    data = tmp_path / "data"
+    assert ping.main([str(FILE), "--data", str(data), "--cf-probe", probe]) == 1
+    assert note in sent[0][1]
+
+
+def test_other_failures_alert_without_cloudflare_note(monkeypatch, tmp_path):
+    sent = []
+    seed(tmp_path, (16, "FAIL"))
+    monkeypatch.setenv("CF_PROBE", "ok")
+    code, _ = main(monkeypatch, tmp_path, failing_apps(), notified=sent)
+    assert code == 1
+    assert "Cloudflare" not in sent[0][1]
