@@ -41,11 +41,11 @@ a single check. A legend along the bottom of each image explains the colors.
 
 In the 24 hour bar each tick is a single check, so a failed check is red.
 
-A **dark dot** on a tick marks a check that couldn't connect to APPS while the
-dispatcher reached APPS from Cloudflare at the same time (see
-[Cloudflare's check](#cloudflares-check)). That points to the network between
-GitHub and JPL rather than APPS. For now these checks still count as failures;
-the dot only shows them, and the tick's tooltip says how many there were.
+A check that couldn't connect to APPS while the dispatcher reached APPS from
+Cloudflare at the same time (see [Cloudflare's check](#cloudflares-check)) is a
+problem with the network between GitHub and JPL, not APPS. The images treat it
+as if it hadn't run: it doesn't count towards a tick's color, the uptime or the
+current status, and a tick with only such checks is gray.
 
 The status is **Operational** if every processor passed in the latest run,
 **Degraded** if only some did, and **Outage** if none did. Next to it is the
@@ -190,9 +190,9 @@ When a check fails because the runner couldn't connect to APPS
 (`ConnectTimeout` or `ConnectionError`), the alert says whether Cloudflare
 reached APPS at the same time. If it did, the problem is most likely the
 network between GitHub and JPL; if not, APPS or JPL's network was unreachable.
-Such checks still count as failures for alerts and uptime. Setting
-`EXCUSE_GITHUB_NETWORK` in `src/apps_ping/uptime.py` leaves them out of the
-uptime bars instead.
+Such checks are left out of the uptime images, as if they hadn't run
+(`EXCUSE_GITHUB_NETWORK` in `src/apps_ping/uptime.py`), but they are still
+recorded in the results data and still count towards alerts.
 
 The Worker needs a `GITHUB_TOKEN` secret: a
 [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new)

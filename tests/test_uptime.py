@@ -140,8 +140,7 @@ def test_render_writes_valid_svgs(tmp_path):
             e for e in rects if e.find("{http://www.w3.org/2000/svg}title") is not None
         ]
         assert len(ticks) == 3 * 90
-        # no load data, and the GitHub network legend entry is a dot
-        assert len(rects) == 3 * 90 + len(uptime.LEGEND) - 1
+        assert len(rects) == 3 * 90 + len(uptime.LEGEND)  # no load data
     service = written[0].read_text()
     assert ">Degraded</text>" in service
     assert service.count("% uptime") == 3
@@ -231,23 +230,23 @@ def test_github_network_checks_are_read(tmp_path):
     assert [c.github_network for c in checks] == [False, True, False, True]
 
 
-def test_github_network_marked_but_counted_by_default(tmp_path):
+def test_github_network_counted_when_not_excused(monkeypatch, tmp_path):
+    monkeypatch.setattr(uptime, "EXCUSE_GITHUB_NETWORK", False)
     checks = uptime.load_checks(github_network_data(tmp_path))
     cell = Cell("x")
     for check in checks:
         cell.add(check)
-    assert (cell.up, cell.total, cell.github_network) == (1, 4, 2)
+    assert (cell.up, cell.total) == (1, 4)
     assert cell.color == "yellow"
-    assert uptime.current_status(checks, ["a"]) == uptime.OUTAGE
 
 
-def test_github_network_excused(monkeypatch, tmp_path):
-    monkeypatch.setattr(uptime, "EXCUSE_GITHUB_NETWORK", True)
+def test_github_network_excused(tmp_path):
+    assert uptime.EXCUSE_GITHUB_NETWORK
     checks = uptime.load_checks(github_network_data(tmp_path))
     cell = Cell("x")
     for check in checks:
         cell.add(check)
-    assert (cell.up, cell.total, cell.github_network) == (1, 2, 2)
+    assert (cell.up, cell.total) == (1, 2)
     assert cell.color == "green"  # one real failure is a blip
     # the latest check is excused, so the one before it is the status
     assert uptime.current_status(checks, ["a"]) == uptime.OUTAGE
@@ -255,34 +254,45 @@ def test_github_network_excused(monkeypatch, tmp_path):
     assert [c.up for c in service] == [True, False]
 
 
-def test_service_github_network_needs_every_processor():
+def test_service_drops_only_excused_processors():
     t = datetime(2026, 11, 22, 5, 17, tzinfo=timezone.utc)
     service = uptime.service_checks(
         [Check(t, "a", False, github_network=True), Check(t, "b", False)], ["a", "b"]
     )
-    assert not service[0].github_network
-    service = uptime.service_checks(
-        [Check(t, "a", False, github_network=True), Check(t, "b", True)], ["a", "b"]
-    )
-    assert service[0].up and not service[0].github_network
+    assert [c.up for c in service] == [False]
     service = uptime.service_checks(
         [Check(t, "a", False, github_network=True)], ["a", "b"]
     )
-    assert service[0].github_network
+    assert service == []
 
 
-def test_render_dots_github_network_ticks(tmp_path):
-    data = github_network_data(tmp_path)
-    now = datetime(2026, 11, 22, 6, 0, tzinfo=timezone.utc)
+def test_render_shows_excused_checks_as_no_checks(tmp_path):
+    data = tmp_path / "data"
+    write_csv(
+        data,
+        "a",
+        "2026",
+        "11",
+        "2026-11-22T05:01:00Z,a,OK,,,,,ok,80",
+        f'2026-11-22T05:17:00Z,a,ERROR,,,,"{TIMEOUT}",ok,95',
+        header=CF_HEADER,
+    )
+    now = datetime(2026, 11, 22, 5, 30, tzinfo=timezone.utc)
     svg = uptime.render(data, tmp_path / "out", ["a"], now)[1].read_text()
     root = ElementTree.fromstring(svg)
-    dots = [
+    ticks = [
         e
-        for e in root.iter("{http://www.w3.org/2000/svg}circle")
-        if e.get("fill") == uptime.GITHUB_NETWORK_COLOR
+        for e in root.iter("{http://www.w3.org/2000/svg}rect")
+        if e.find("{http://www.w3.org/2000/svg}title") is not None
     ]
-    # 24 hours: two ticks; 90 days and year: one each; plus the legend
-    assert len(dots) == 2 + 1 + 1 + 1
-    assert "1 unreachable from GitHub but reached from Cloudflare" in svg
-    assert "2 unreachable from GitHub but reached from Cloudflare" in svg
-    assert "(not counted)" not in svg
+    titles = [e.findtext("{http://www.w3.org/2000/svg}title") for e in ticks]
+    # the 24 hour bar: the excused check's tick is empty, the one before is up
+    assert "2026-11-22 05:04-05:20 UTC: no data" in titles
+    assert "2026-11-22 04:48-05:04 UTC: 100.0% up (1/1)" in titles
+    assert {e.get("fill") for e in ticks} == {
+        uptime.COLORS["green"],
+        uptime.COLORS["none"],
+    }
+    assert "100.00 % uptime" in svg
+    assert ">Operational</text>" in svg
+    assert "GitHub" not in svg and "Cloudflare" not in svg
