@@ -1990,3 +1990,4 @@ checked_at,processor,status,load,compute_load,storage_load,detail,cf_probe,cf_ms
 2026-12-29T12:40:19Z,apps01ca,OK,0.1883,0.2083,0.1682,,ok,648
 2026-12-29T12:56:01Z,apps01ca,OK,0.1257,0.0833,0.1681,,ok,303
 2026-12-29T13:11:32Z,apps01ca,OK,0.1465,0.1250,0.1681,,ok,459
+2026-12-29T13:27:43Z,apps01ca,OK,0.1049,0.0417,0.1681,,ok,493
