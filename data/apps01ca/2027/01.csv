@@ -38,3 +38,4 @@ checked_at,processor,status,load,compute_load,storage_load,detail,cf_probe,cf_ms
 2027-01-01T09:43:32Z,apps01ca,OK,0.1258,0.0833,0.1684,,ok,445
 2027-01-01T09:59:40Z,apps01ca,OK,0.1050,0.0417,0.1684,,ok,608
 2027-01-01T10:15:53Z,apps01ca,OK,0.1467,0.1250,0.1683,,ok,550
+2027-01-01T10:31:54Z,apps01ca,OK,0.1258,0.0833,0.1683,,ok,55
