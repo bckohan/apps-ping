@@ -50,3 +50,4 @@ checked_at,processor,status,load,compute_load,storage_load,detail,cf_probe,cf_ms
 2027-01-01T12:55:55Z,apps01ca,OK,0.1258,0.0833,0.1683,,ok,283
 2027-01-01T13:11:37Z,apps01ca,OK,0.1050,0.0417,0.1683,,ok,663
 2027-01-01T13:27:21Z,apps01ca,OK,0.1050,0.0417,0.1683,,ok,577
+2027-01-01T13:43:45Z,apps01ca,OK,0.1050,0.0417,0.1683,,ok,622
